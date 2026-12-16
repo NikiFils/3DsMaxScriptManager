@@ -1,0 +1,42 @@
+# Секреты и ключи (всегда)
+key.txt
+.env
+.env.*
+!.env.example
+github_config.py
+*.pem
+*.key
+
+# Артефакты сборки _exe — выкладываются через `gh release create`, не git add
+*.exe
+*.msi
+*.zip
+OUT/
+build/
+dist/
+
+# Мусор (логи, кэш, временные файлы)
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+logs/
+_tsc*.txt
+_mc*.txt
+_check*.txt
+
+# Зависимости (если есть)
+node_modules/
+venv/
+__pycache__/
+
+# Локальные папки проекта (не версионируются)
+old/
+test/
+GitHub/
+
+# IDE и байт-код Python
+.vscode/
+*.pyc
+*.pyo

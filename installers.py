@@ -1,10 +1,16 @@
-"""Контракт обработчиков установки (§7, B15 / B22 / B24).
+"""Контракт обработчиков установки (§7, B15 / B22 / B24) и удаления (§8).
 
 Ядро без Qt: модуль импортируется и тестируется headless, без PySide6.
-Контракт: `can_handle(file) -> float` (0.0 … 1.0 — уверенность) и
-`install(file, target) -> Report`. Выбор — `max(confidence)` с порогом 0.5,
-иначе `UnknownInstaller`; при `ok=False` у лучшего кандидата — fallback-цепочка
-по остальным кандидатам с `confidence >= 0.3` (каждый пробуется не больше раза).
+Контракт: `can_handle(file) -> float` (0.0 … 1.0 — уверенность),
+`install(file, target) -> Report` и `uninstall(record, targets) -> Report` (§8).
+Выбор — `max(confidence)` с порогом 0.5, иначе `UnknownInstaller`; при `ok=False`
+у лучшего кандидата — fallback-цепочка по остальным кандидатам с
+`confidence >= 0.3` (каждый пробуется не больше раза).
+
+§8: `InstallRecord` (запись реестра в едином виде), `uninstall_file`/`uninstall_record`
+(удаление «своего»: файлы, `.mcr`-обёртка, Startup-лаунчеры) и `verify_install`
+(техническая проверка после установки без 3ds Max). Удаление — только внутри
+стандартных папок 3ds Max: корень Max (`3dsmax.exe`) и чужие пути не трогаются.
 
 Пути, папки и имена — как в `InstallWorker` до §7: поведение для
 `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` не меняется.
@@ -18,6 +24,8 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import registry_store
 
 # Порог выбора обработчика и порог допуска к повторной попытке (fallback)
 CONFIDENCE_THRESHOLD = 0.5
@@ -73,8 +81,34 @@ class Report:
     logs: List[str] = field(default_factory=list)  # строки в «Журнал»
 
 
+@dataclass(frozen=True)
+class InstallRecord:
+    """Запись реестра в едином виде: старый формат (`path`) и новый (`paths`, §8)."""
+    key: str = ""
+    name: str = ""
+    type: str = ""
+    version: str = ""
+    paths: Tuple[Path, ...] = ()
+    origin: str = "own"
+    date: str = ""
+
+    @classmethod
+    def from_registry(cls, key: str, entry: Optional[Dict[str, Any]]) -> "InstallRecord":
+        """Собрать запись из `registry.json`: ключ `имя|версия`, `paths` или старый `path`."""
+        data = entry if isinstance(entry, dict) else {}
+        name = key.split("|")[0] if key else str(data.get("name", "") or "")
+        version = str(data.get("version") or (key.split("|", 1)[1] if "|" in key else ""))
+        raw_paths = data.get("paths")
+        if not isinstance(raw_paths, (list, tuple)) or not raw_paths:
+            raw_paths = [data["path"]] if data.get("path") else []
+        return cls(key=key, name=name, type=str(data.get("type", "") or ""), version=version,
+                   paths=tuple(Path(p) for p in raw_paths if p),
+                   origin=str(data.get("origin") or registry_store.OWN_ORIGIN),
+                   date=str(data.get("date", "") or ""))
+
+
 class Installer:
-    """Базовый контракт обработчика: `can_handle` + `install`."""
+    """Базовый контракт обработчика: `can_handle`, `install` и `uninstall` (§8)."""
     name: str = "Installer"
     kind: str = "unknown"
 
@@ -83,6 +117,129 @@ class Installer:
 
     def install(self, file: Path, target: Target) -> Report:
         raise NotImplementedError
+
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить установленное по записи реестра: пути из `record.paths` (с проверкой)."""
+        logs: List[str] = []
+        roots = allowed_uninstall_roots(targets)
+        removed, failed = _remove_record_paths(record, roots, logs)
+        return _removal_report(self, record, removed, failed, logs)
+
+
+def _norm_path(path: Any) -> str:
+    """Нормализованный путь для сравнения (регистр и слэши не важны)."""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def _locale_dir_of(target: Target) -> Optional[Path]:
+    """Папка языковой локали пользователя (`…\\3dsMax\\2024 - 64bit\\ENU`)."""
+    if target.usermacros:
+        return Path(target.usermacros).parent
+    if target.scripts_user:
+        return Path(target.scripts_user).parent
+    if target.startup:
+        return Path(target.startup).parent.parent
+    return None
+
+
+def allowed_uninstall_roots(targets: Optional[Sequence[Target]] = None) -> List[Path]:
+    """Папки, внутри которых программе разрешено удалять: стандартные пути 3ds Max.
+
+    Сам корень Max (`3dsmax.exe`) и пути вне стандартных папок удалять нельзя —
+    см. `is_safe_uninstall_path` (в реестре старых версий путь может быть корнем Max).
+    """
+    roots: List[Path] = []
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        roots.append(Path(local_appdata) / "Autodesk" / "3dsMax")
+    for env_key in ("PROGRAMDATA", "APPDATA"):
+        base = os.environ.get(env_key)
+        if base:
+            roots.append(Path(base) / "Autodesk" / "ApplicationPlugins")
+    for target in targets or []:
+        if target.root:
+            roots.append(Path(target.root))
+            roots.append(Path(target.root).parent / "ApplicationPlugins")
+        locale_dir = _locale_dir_of(target)
+        if locale_dir:
+            roots.append(locale_dir)
+    unique: Dict[str, Path] = {}
+    for root in roots:
+        unique.setdefault(_norm_path(root), Path(root))
+    return list(unique.values())
+
+
+def is_safe_uninstall_path(path: Path, roots: Sequence[Path]) -> Tuple[bool, str]:
+    """Проверить, что путь можно удалять. Возвращает `(можно, причина отказа)`."""
+    candidate = Path(path)
+    if not candidate.exists():
+        return True, ""
+    if candidate.is_dir() and (candidate / "3dsmax.exe").exists():
+        return False, "это корень установки 3ds Max — удалять нельзя"
+    norm_candidate = _norm_path(candidate)
+    for root in roots:
+        norm_root = _norm_path(root).rstrip("\\/")
+        if norm_candidate.startswith(norm_root + os.sep):
+            return True, ""
+    return False, "путь вне стандартных папок 3ds Max"
+
+
+def remove_install_path(path: Path, roots: Sequence[Path], logs: List[str]) -> Tuple[bool, bool]:
+    """Удалить один путь (файл или папку) с проверкой безопасности.
+
+    Возвращает `(удалено, была_ошибка)`; причина отказа/ошибки — в `logs`.
+    """
+    target = Path(path)
+    if not target.exists():
+        logs.append(f"⏭️ Уже нет: {target}")
+        return False, False
+    allowed, reason = is_safe_uninstall_path(target, roots)
+    if not allowed:
+        logs.append(f"⚠️ Не удалено ({reason}): {target}")
+        return False, False
+    try:
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+    except Exception as e:
+        logs.append(f"❌ Не удалось удалить {target}: {e}")
+        return False, True
+    logs.append(f"🗑 Удалено: {target}")
+    return True, False
+
+
+def _remove_record_paths(record: InstallRecord, roots: Sequence[Path],
+                         logs: List[str]) -> Tuple[List[Path], int]:
+    """Удалить все пути записи реестра. Возвращает `(удалённые пути, число ошибок)`."""
+    removed: List[Path] = []
+    failed = 0
+    seen = set()
+    for path in record.paths:
+        if _norm_path(path) in seen:
+            continue
+        seen.add(_norm_path(path))
+        removed_path, had_error = remove_install_path(path, roots, logs)
+        if removed_path:
+            removed.append(Path(path))
+        failed += 1 if had_error else 0
+    if not record.paths:
+        logs.append(f"ℹ️ В записи «{record.key or record.name}» нет путей — нечего удалять")
+    return removed, failed
+
+
+def _removal_report(installer: "Installer", record: InstallRecord, removed: List[Path],
+                    failed: int, logs: List[str]) -> Report:
+    """Итог удаления в виде `Report` (тот же тип, что и у установки)."""
+    if failed:
+        message = f"не удалось удалить: {failed} объект(ов)"
+    elif not removed:
+        message = "нечего удалять (файлы не найдены или вне стандартных папок)"
+    else:
+        message = ""
+    return Report(source=Path(record.name or record.key or "record"), handler=installer.name,
+                  kind=record.type or installer.kind, dest=list(removed), ok=failed == 0,
+                  message=message, logs=logs)
 
 
 def _peek_text(file: Path, limit: int = CONTENT_PEEK_BYTES) -> str:
@@ -152,6 +309,32 @@ class MsInstaller(Installer):
             return Report(source=file, handler=self.name, kind=self.kind, ok=False,
                           message=str(e), dest_dir=dest_dir, logs=logs)
 
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить `.ms/.mse` и его `.mcr`-обёртку (в т.ч. для старых записей без `paths`)."""
+        logs: List[str] = []
+        roots = allowed_uninstall_roots(targets)
+        removed, failed = _remove_record_paths(record, roots, logs)
+
+        wrapper_dirs: List[Path] = [Path(target.usermacros) for target in targets or []
+                                    if target.usermacros]
+        for path in record.paths:
+            if Path(path).parent.name.lower() == "usermacros":
+                wrapper_dirs.append(Path(path).parent)
+        if record.paths:
+            wrapper_name = f"{Path(record.paths[0]).stem}.mcr"
+            seen = set()
+            for folder in wrapper_dirs:
+                wrapper = folder / wrapper_name
+                if _norm_path(wrapper) in seen:
+                    continue
+                seen.add(_norm_path(wrapper))
+                if wrapper.exists():
+                    wrapper_removed, had_error = remove_install_path(wrapper, roots, logs)
+                    if wrapper_removed:
+                        removed.append(wrapper)
+                    failed += 1 if had_error else 0
+        return _removal_report(self, record, removed, failed, logs)
+
 
 class PyInstallerFile(Installer):
     """`.py` → scripts. Без `.mcr`-обёртки: `fileIn` в 3ds Max не запускает Python (B24)."""
@@ -185,6 +368,10 @@ class PyInstallerFile(Installer):
         except Exception as e:
             return Report(source=file, handler=self.name, kind=self.kind, ok=False,
                           message=str(e), dest_dir=dest_dir, logs=logs)
+
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить `.py` из `scripts` (`.mcr`-обёртки у `.py` нет — B24)."""
+        return super().uninstall(record, targets)
 
 
 # --- MCR / PLUGIN ---
@@ -224,6 +411,10 @@ class McrInstaller(Installer):
             return Report(source=file, handler=self.name, kind=self.kind, ok=False,
                           message=str(e), dest_dir=dest_dir, logs=logs)
 
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить `.mcr` из `usermacros`."""
+        return super().uninstall(record, targets)
+
 
 class PluginInstaller(Installer):
     """`.dll`, `.dlm` → plugins."""
@@ -259,6 +450,10 @@ class PluginInstaller(Installer):
         except Exception as e:
             return Report(source=file, handler=self.name, kind=self.kind, ok=False,
                           message=str(e), dest_dir=dest_dir, logs=logs)
+
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить `.dll/.dlm` из `plugins`."""
+        return super().uninstall(record, targets)
 
 
 # --- MZP ---
@@ -319,6 +514,37 @@ class MzpInstaller(Installer):
                       needs_restart=needs_restart, dest_dir=target.root,
                       registry_type="mzp", registry_path=target.root, logs=logs)
 
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить всё, что принёс `.mzp`: пути записи + Startup-лаунчеры `_AutoDeploy_*`."""
+        logs: List[str] = []
+        roots = allowed_uninstall_roots(targets)
+        removed, failed = _remove_record_paths(record, roots, logs)
+
+        stems = set()
+        for path in record.paths:
+            stem = Path(path).stem
+            stems.add(stem)
+            for prefix in ("_AutoDeploy_Install_", "_AutoDeploy_Run_"):
+                if stem.lower().startswith(prefix.lower()):
+                    stems.add(stem[len(prefix):])
+        startup_dirs: List[Path] = [Path(t.startup) for t in targets or [] if t.startup]
+        for path in record.paths:
+            if Path(path).parent.name.lower() == "startup":
+                startup_dirs.append(Path(path).parent)
+        seen = set()
+        for folder in startup_dirs:
+            for stem in sorted(stems):
+                for name in (f"_AutoDeploy_Run_{stem}.ms", f"_AutoDeploy_Install_{stem}.ms"):
+                    candidate = folder / name
+                    if _norm_path(candidate) in seen:
+                        continue
+                    seen.add(_norm_path(candidate))
+                    if candidate.exists():
+                        launcher_removed, had_error = remove_install_path(candidate, roots, logs)
+                        if launcher_removed:
+                            removed.append(candidate)
+                        failed += 1 if had_error else 0
+        return _removal_report(self, record, removed, failed, logs)
 
     def _deploy(self, src: Path, temp_dir: Path, target: Target,
                 logs: List[str]) -> Tuple[List[Path], bool]:
@@ -383,6 +609,7 @@ deleteFile (getThisScriptFilename())
 '''
             launcher.write_text(launcher_content, encoding='utf-8')
             installed.append(dest_install)
+            installed.append(launcher)  # §8: лаунчер — тоже установленный путь (нужен для uninstall)
             needs_restart = True
             logs.append(f"📝 Установочный скрипт {install_script.name} будет выполнен при следующем запуске 3ds Max")
         else:
@@ -416,16 +643,22 @@ class UnknownInstaller(Installer):
             message = "Нет обработчика для файла без расширения — файл не установлен"
         return Report(source=file, handler=self.name, kind=self.kind, ok=False, message=message)
 
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Отказ: файлы неизвестного типа не трогаем (UI удалит только запись реестра)."""
+        return Report(source=Path(record.name or record.key or "record"), handler=self.name,
+                      kind=record.type or self.kind, ok=False,
+                      message="Нет обработчика удаления для этого типа — файлы не тронуты")
+
+
+# Экземпляры обработчиков (один набор на модуль: install, uninstall, реестр HANDLERS)
+MS = MsInstaller()
+PY = PyInstallerFile()
+MCR = McrInstaller()
+MZP = MzpInstaller()
+PLUGIN = PluginInstaller()
 
 # Порядок = приоритет при равной уверенности
-HANDLERS: List[Installer] = [
-    MsInstaller(),
-    PyInstallerFile(),
-    McrInstaller(),
-    MzpInstaller(),
-    PluginInstaller(),
-    UnknownInstaller(),
-]
+HANDLERS: List[Installer] = [MS, PY, MCR, MZP, PLUGIN, UnknownInstaller()]
 
 # Отдельная ссылка — отказ по умолчанию
 UNKNOWN = HANDLERS[-1]
@@ -471,3 +704,87 @@ def install_file(file: Path, target: Target, handlers: Optional[Sequence[Install
             return replace(report, logs=collected_logs + list(report.logs))
         collected_logs.extend(report.logs)
     return replace(first_report, logs=collected_logs)
+
+
+# --- УДАЛЕНИЕ (§8) ---
+
+def _uninstall_handler_for(record: InstallRecord) -> Installer:
+    """Обработчик удаления: по типу записи (`mzp`) или расширению первого пути."""
+    record_type = (record.type or "").lower()
+    if "mzp" in record_type:
+        return MZP
+    suffix = Path(record.paths[0]).suffix.lower() if record.paths else ""
+    if not suffix and record.name:
+        suffix = Path(record.name).suffix.lower()
+    if suffix in MsInstaller.EXTENSIONS:
+        return MS
+    if suffix in PyInstallerFile.EXTENSIONS:
+        return PY
+    if suffix in McrInstaller.EXTENSIONS:
+        return MCR
+    if suffix in PluginInstaller.EXTENSIONS:
+        return PLUGIN
+    return UNKNOWN
+
+
+def uninstall_file(record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+    """Удалить «своё» по записи реестра: выбрать обработчик и вызвать `uninstall`."""
+    return _uninstall_handler_for(record).uninstall(record, targets)
+
+
+def uninstall_record(key: str, entry: Optional[Dict[str, Any]],
+                     targets: Optional[Sequence[Target]] = None) -> Report:
+    """`uninstall_file` для записи `registry.json` (старый и новый формат)."""
+    return uninstall_file(InstallRecord.from_registry(key, entry), targets)
+
+
+# --- ТЕХПРОВЕРКА ПОСЛЕ УСТАНОВКИ (§8) ---
+
+def verify_install(report: Report, target: Target,
+                   registry_file: Optional[Path] = None) -> Tuple[bool, List[str]]:
+    """Техническая проверка после установки (без 3ds Max).
+
+    Проверяет: файлы на месте и не пусты (размер совпадает с исходником), `.mcr`-обёртка
+    (если должна быть), Startup-лаунчер `.mzp`, запись в `registry.json` (если файл задан).
+    Возвращает `(успех, список проблем)` — проблемы идут в «Отчёт установки»/«Журнал».
+    """
+    problems: List[str] = []
+    if not report.ok:
+        return False, [report.message or "установка не выполнена"]
+    if not report.dest:
+        problems.append("не записано ни одного файла")
+    for raw_path in report.dest:
+        path = Path(raw_path)
+        if not path.exists():
+            problems.append(f"нет файла: {path}")
+            continue
+        if path.is_dir():
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError as e:
+            problems.append(f"не читается размер {path}: {e}")
+            continue
+        if size == 0:
+            problems.append(f"файл пуст: {path}")
+        elif path.name == report.source.name and Path(report.source).is_file():
+            source_size = Path(report.source).stat().st_size
+            if size != source_size:
+                problems.append(f"размер не совпадает: {path.name} ({size} ≠ {source_size})")
+    if report.handler == MsInstaller.name and target.usermacros:
+        wrapper = Path(target.usermacros) / f"{Path(report.source.name).stem}.mcr"
+        if not wrapper.exists():
+            problems.append(f"нет .mcr-обёртки: {wrapper}")
+    if report.handler == MzpInstaller.name:
+        names = {Path(p).name for p in report.dest}
+        for name in sorted(names):
+            if name.startswith("_AutoDeploy_Install_"):
+                expected = name.replace("_AutoDeploy_Install_", "_AutoDeploy_Run_", 1)
+                if expected not in names:
+                    problems.append(f"нет Startup-лаунчера: {expected}")
+    if registry_file is not None:
+        present, _entry = registry_store.has_entry(Path(registry_file),
+                                                   Path(report.source).name, target.version)
+        if not present:
+            problems.append(f"нет записи в реестре: {Path(report.source).name}|{target.version}")
+    return not problems, problems

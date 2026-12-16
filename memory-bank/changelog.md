@@ -15,6 +15,47 @@
 
 ## Записи
 
+## 16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17), техпроверка
+
+* `installers.py` (473 → 790 стр.): в контракт добавлен `uninstall(record, targets) -> Report`;
+  `InstallRecord` (старый `path` и новый `paths`); реализации `uninstall`: `MsInstaller`
+  (файл + `.mcr`-обёртка), `PyInstallerFile`, `McrInstaller`, `PluginInstaller`,
+  `MzpInstaller` (всё принесённое + Startup-лаунчеры `_AutoDeploy_*`), `UnknownInstaller` —
+  отказ; диспетчеры `uninstall_file`/`uninstall_record`. Защита: `allowed_uninstall_roots` /
+  `is_safe_uninstall_path` — удаление только внутри стандартных папок Max, корень Max
+  (`3dsmax.exe`) и чужие пути не трогаются. `MzpInstaller._deploy` пишет в `Report.dest` и
+  Startup-лаунчер (иначе `uninstall` его не найдёт).
+* `verify_install(report, target, registry_file)` — техпроверка без Max: файлы на месте/не
+  пусты/размер = исходнику, `.mcr`-обёртка, Startup-лаунчер `.mzp`, запись реестра; воркер
+  при провале даёт «❌ Ошибка: проверка не пройдена: <причины>» + строку в «Журнал».
+* `registry_store.py` (новый, 174 стр., без Qt): `load/save` (атомарно: tmp + `os.replace`),
+  `normalize_entry` (старый формат → `paths`/`origin`), `add(paths=...)`, `remove`,
+  `is_installed`, `remove_keys_for_paths`, `registry_paths`. B23: атомарность закрыта
+  (мьютекс/логи — нет).
+* `inventory.py` (новый, 366 стр., без Qt): скан стандартных папок Max (системные
+  `scripts/plugins/macroScripts`, пользовательские `scripts/usermacros/Scripts\Startup`,
+  легаси `<год>\<язык>`, пакеты `ApplicationPlugins`), стоковые `Macro_*.mcr` и `.ini/.log/.txt`
+  пропускаются; `origin` = own (путь в реестре или `_AutoDeploy_*`) / foreign; `remove_foreign`
+  — удаление «чужого» + поиск по имени + чистка устаревших записей реестра.
+* `main.pyw` (941 → 1013 стр.): реестр через `registry_store`; воркер пишет `paths=dest` и
+  вызывает `verify_install`; таблица «Установленные» — 6-я колонка «Источник» («установлено
+  программой» / «вне программы (вручную)»), «🔄 Обновить» пересканирует; `delete_selected` —
+  полное удаление, блокировка при запущенном Max, предупреждение для «чужого»; справка
+  обновлена; `import json` убран (не использовался).
+* Факт на машине: пользовательские `2014`, `2014 - 64bit`, `2022 - 64bit`, `2024`,
+  `2024 - 64bit` (+ легаси `2014\ENU`, `2024\ENU`); системные `3ds Max 2014/2022/2024`;
+  пакеты — `ProgramData\Autodesk\ApplicationPlugins` (16), `%APPDATA%\...\ApplicationPlugins`
+  (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` нет. Скан: 359 строк =
+  15 своих + 344 «вне программы» (макросы 238, плагины 45 + 7 папок, скрипты 1 + 32 папки,
+  Startup 3 + 1 папка, пакеты 17).
+* Память: `requirements-audit.md` §5.9; `backlog.md` (B17 закрыта → `backlog_arch.md`, B23 —
+  частично, B15 — до §9, заведена B27 в `backlog_frozen.md`); `changelog_arch.md` — +§5, §4;
+  `project-map.md` — новые модули, §9/§10.
+* Проверено: headless `test\_check8.py` (`py -3 -B`) — **130/130**; smoke UI offscreen
+  `test\_smoke8.py` — **28/28** (таблица 359 строк, справка, блокировка при Max,
+  `delete_selected`, `InstallWorker.run` с техпроверкой). Временные файлы удалены.
+* Git: коммит §8; `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 16.12.2026 — §7: контракт `Installer`, перенос обработчиков, B22 и B24
 
 * Создан `installers.py` (473 стр., ядро без Qt): `Target`, `Report`, базовый `Installer`
@@ -71,50 +112,7 @@
   тексты B14.
 * Git: коммит §6; `old\`, `test\` в коммит не попали; `git status` чистый.
 
-## 16.12.2026 — §5: Python 3.15.2 подтверждён (PySide6 6.12.1), проект переключён на `py -3`
-
-* Окружение: `py -3` = **3.15.2** (`C:\Python315`), `PySide6 6.12.1` (user site
-  `…\Roaming\Python\Python315\site-packages`, тянет Addons/Essentials/Pdf/WebEngine) +
-  `psutil 7.2.2` — импортируются; резерв `py -3.14` = 3.14.6 (PySide6 6.11.2 + psutil
-  7.2.2). Пакеты не ставились (установил Заказчик).
-* Headless на 3.15.2 (`test\_env_check5.py`, offscreen, `py -3 -B`, временный, удалён):
-  **18/18** — импорт `main.pyw`, `_module_present` (3), `about_text`/`help_text`, оба окна
-  (заголовки, открытие/закрытие), заголовок «… (Администратор)», меню `['Справка',
-  'О программе']`, `F1`, привязка пунктов меню, комбобокс версий. Smoke точки входа
-  (`runpy`, offscreen, 5 с, `test\_smoke5.py`, удалён): окно открыто, «Не найден модуль»
-  и трейсбеков нет.
-* `main.pyw` не менялся (994 стр., 46 905 Б, SHA-256 `803c61c4b0d4…`), `APP_VERSION` = `1.0`.
-* Переключение: `project-map.md` — основной `py -3` (3.15.2), команда `py -3 main.pyw`,
-  3.14 — резерв, пометки «пока рабочий 3.14» убраны; §9/§10 актуализированы.
-  `requirements.txt` — шапка: факт 3.15 (PySide6 6.12.1 + psutil 7.2.2), установка
-  `py -3 -m pip install -r requirements.txt`; версии требований те же.
-* Память: `backlog.md` — **B21 закрыта** (PySide6 в 3.15, headless 18/18), B12 уточнён
-  (живой запуск `py -3 main.pyw` под UAC + скриншоты).
-* Git: коммит §5; `old\`, `test\` в коммит не попали; `git status` чистый.
-
-## 16.12.2026 — §4: проверка Python 3.15.2 (PySide6 нет), унификация окружения
-
-* Проверка `py -3` (3.15.2, `C:\Python315`, по умолчанию): `psutil 7.2.2` импортируется,
-  **`PySide6` отсутствует** (`find_spec` → `None`, `pip show PySide6` → not found; нет ни в
-  `C:\Python315\Lib\site-packages`, ни в user site). Ожидание Заказчика не подтвердилось —
-  зафиксировано в отчёте; пакеты **не ставились** (запрет задачи). `pip index versions
-  PySide6` для 3.15 отдаёт 6.12.1 / 6.12.0 — установка возможна.
-* `py -3.14` (3.14.6): `PySide6 6.11.2` + `psutil 7.2.2` — комплект полный.
-* `main.pyw` **не изменялся** (994 стр., 46 905 Б, CRLF, SHA-256 `803c61c4b0d4…`),
-  `ast.parse` OK на 3.15.2 и 3.14.6. `py -3 main.pyw` → «❌ Не найден модуль PySide6…» и
-  выход без UAC (штатная ветка §3). Headless-тест `test\_env_check.py` (offscreen,
-  временный, удалён): 3.14.6 — **18/18** (импорт `main.pyw`, оба окна, меню «Справка»,
-  `F1`, заголовок, комбобокс версий); 3.15.2 — **4/4** (ast + структура, GUI невозможен).
-* `requirements.txt`: версии без изменений (`PySide6>=6.6`, `psutil>=5.9`), обновлена
-  шапка — основной `py -3`, резервный `py -3.14`, факт по модулям.
-* Память: `project-map.md` — основной интерпретатор **Python 3.15.2 (`py -3`)**, резервный
-  3.14.6, команда запуска `py -3 main.pyw` (пока рабочий запуск — `py -3.14 main.pyw`),
-  §9/§10 актуализированы; из-за лимита 12 КБ §5 (дерево `old\`) и §7 (таблица окон)
-  вынесены в новый `project-map_arch.md`. `backlog.md` — заведена B21 (поставить PySide6 в
-  3.15 и повторить headless), уточнена B12.
-* Git: коммит §4 (проверка 3.15 + память); `old\`, `test\` в коммит не попали. Самая старая
-  запись (инвентаризация 15.12.2026) дословно перенесена в новый `changelog_arch.md`.
-
 > В `changelog_arch.md` перенесены дословно: «15.12.2026 — инвентаризация проекта и
 > создание карты» (§4), «16.12.2026 — B11 …» (§5), «15.12.2026 — сборка проекта
-> 3ds Max Script Manager (§1)» (§6) и «16.12.2026 — §3 …» (§7) — лимит 12 КБ.
+> 3ds Max Script Manager (§1)» (§6), «16.12.2026 — §3 …» (§7), «16.12.2026 — §5 …» и
+> «16.12.2026 — §4 …» (§8) — лимит 12 КБ.

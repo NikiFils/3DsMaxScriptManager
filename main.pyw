@@ -1,7 +1,6 @@
 import os
 import sys
 import winreg
-import json
 import re
 import ctypes
 import importlib.util
@@ -66,8 +65,18 @@ from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
 # --- Метаданные программы: единый источник для окон «О программе»/«Справка» ---
 from app_meta import APP_NAME, APP_TITLE, APP_AUTHOR, APP_VERSION
 
-# --- Обработчики установки (§7): контракт `Installer`, ядро без Qt — `installers.py` ---
-from installers import Target, MzpInstaller, install_file
+# --- Обработчики установки (§7) и удаления + техпроверка (§8): ядро без Qt — `installers.py` ---
+from installers import Target, MzpInstaller, install_file, uninstall_record, verify_install
+
+# --- Реестр установленного (§8): атомарная запись — `registry_store.py` ---
+import registry_store
+
+# --- Скан установленного (B17) и удаление «чужого» (§8): ядро без Qt — `inventory.py` ---
+from inventory import KIND_LABELS, scan_installed, remove_foreign
+
+# Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
+ORIGIN_OWN_LABEL = "установлено программой"
+ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
 
 # --- Права администратора: после проверок, чтобы ошибки зависимостей были видны до UAC ---
 run_as_admin()
@@ -114,41 +123,23 @@ def clear_logs():
     with open(ERROR_LOG_FILE, "w", encoding="utf-8") as f:
         f.write(f"=== ERRORS: {ts} ===\n")
 
-# --- Работа с реестром установленных компонентов ---
+# --- Работа с реестром установленных компонентов (§8: `registry_store`, атомарная запись) ---
 def get_registry() -> Dict[str, Any]:
-    try:
-        with open(REGISTRY_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    return registry_store.load(REGISTRY_FILE)
 
 def save_registry(reg: Dict[str, Any]):
-    with open(REGISTRY_FILE, "w", encoding="utf-8") as f:
-        json.dump(reg, f, indent=2, ensure_ascii=False)
+    registry_store.save(REGISTRY_FILE, reg)
 
-def add_to_registry(name: str, ftype: str, path: Path, version: str):
-    reg = get_registry()
-    key = f"{name}|{version}"
-    reg[key] = {
-        "type": ftype,
-        "path": str(path),
-        "version": version,
-        "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    }
-    save_registry(reg)
-    return key
+def add_to_registry(name: str, ftype: str, path: Path, version: str,
+                    paths: Optional[List[Path]] = None, origin: str = registry_store.OWN_ORIGIN):
+    """Записать установленное: главный путь + все пути (`Report.dest`) в `registry.json`."""
+    return registry_store.add(REGISTRY_FILE, name, ftype, path, version, paths=paths, origin=origin)
 
 def remove_from_registry(key: str):
-    reg = get_registry()
-    if key in reg:
-        del reg[key]
-        save_registry(reg)
-        return True
-    return False
+    return registry_store.remove(REGISTRY_FILE, key)
 
 def is_already_installed(filename: str, version: str) -> bool:
-    key = f"{filename}|{version}"
-    return key in get_registry()
+    return registry_store.is_installed(REGISTRY_FILE, filename, version)
 
 # --- Проверка запущенного 3ds Max ---
 def is_max_running() -> bool:
@@ -473,10 +464,21 @@ class InstallWorker(QThread):
                 if result.ok:
                     if result.registry_type:
                         add_to_registry(src.name, result.registry_type,
-                                        result.registry_path or result.dest_dir or src, version)
-                    self.report.emit(src.name, result.kind, str(result.dest_dir or ""), True, "")
-                    success_count += 1
-                    installed_names.append(src.name)
+                                        result.registry_path or result.dest_dir or src, version,
+                                        paths=result.dest)
+                    # §8: техническая проверка после установки (файлы, обёртка, Startup, реестр)
+                    checked, problems = verify_install(
+                        result, self.target_obj,
+                        REGISTRY_FILE if result.registry_type else None)
+                    if checked:
+                        self.report.emit(src.name, result.kind, str(result.dest_dir or ""), True, "")
+                        success_count += 1
+                        installed_names.append(src.name)
+                    else:
+                        reason = "; ".join(problems)
+                        self.report.emit(src.name, result.kind, str(result.dest_dir or ""), False,
+                                         f"проверка не пройдена: {reason}")
+                        self.log.emit(f"❌ Проверка после установки {src.name}: {reason}")
                 else:
                     self.report.emit(src.name, ext or result.kind, str(result.dest_dir or ""), False, result.message)
                     self.log.emit(f"❌ Ошибка установки {src.name}: {result.message}")
@@ -551,8 +553,13 @@ def help_text() -> str:
         "3. При необходимости включите «Блок если Max запущен» — пока 3ds Max открыт,",
         "   установка не идёт.",
         "4. Нажмите «Установить». Результат по каждому файлу — в таблице «Отчёт установки».",
-        "5. Установленные скрипты — в таблице «Установленные скрипты»;",
-        "   «Удалить выбранное» убирает запись из реестра программы (файлы на диске остаются).",
+        "5. Установленные скрипты — в таблице «Установленные скрипты»: свои (записи реестра",
+        "   программы) и найденные сканом по стандартным папкам 3ds Max с пометкой",
+        "   «вне программы (вручную)».",
+        "6. «Удалить выбранное» удаляет выбранные компоненты: файлы, .mcr-обёртки,",
+        "   Startup-скрипты и записи реестра. Для установленного вручную — предупреждение и",
+        "   попытка найти/удалить по стандартным путям и имени (вычищено может быть не всё).",
+        "   При запущенном 3ds Max удаление заблокировано — закройте Max.",
         "",
         "Куда устанавливается:",
         "  • .ms, .py, .mse — в папку scripts выбранной версии 3ds Max;",
@@ -561,6 +568,8 @@ def help_text() -> str:
         "  • .mzp — распаковка по папкам архива (scripts, plugins, macroscripts, ui, ...).",
         "",
         "Прочее:",
+        "  • «Обновить» — обновить таблицу «Установленные скрипты» и повторно просканировать",
+        "    стандартные папки 3ds Max;",
         "  • «Обновить список версий» — повторный поиск установленных версий 3ds Max;",
         "  • «Открыть папку скриптов» — открыть папку scripts выбранной версии;",
         "  • логи и реестр установок: %LOCALAPPDATA%\\AutoDeploy.",
@@ -713,8 +722,9 @@ class MainWindow(QMainWindow):
         main_layout.addLayout(tbl_btn_layout)
 
         self.installed_table = QTableWidget()
-        self.installed_table.setColumnCount(5)
-        self.installed_table.setHorizontalHeaderLabels(["Имя", "Тип", "Версия Max", "Путь", "Дата"])
+        self.installed_table.setColumnCount(6)
+        self.installed_table.setHorizontalHeaderLabels(
+            ["Имя", "Тип", "Версия Max", "Путь", "Дата", "Источник"])
         self.installed_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.installed_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -765,47 +775,109 @@ class MainWindow(QMainWindow):
         status_text = "✅ Успешно" if status else f"❌ Ошибка: {error_msg}"
         self.report_table.setItem(row, 3, QTableWidgetItem(status_text))
 
+    def _install_targets(self) -> List[Target]:
+        """Цели (версии Max) для скана и удаления — из кэша детектора."""
+        return [Target.from_dict(v) for v in MaxDetector.get_versions()]
+
     def refresh_installed_table(self):
+        """Таблица «Установленные скрипты»: записи реестра + найденное сканом «чужое» (B17)."""
         reg = get_registry()
-        self.installed_table.setRowCount(len(reg))
-        for row, (key, info) in enumerate(reg.items()):
-            display_name = key.split("|")[0]
-            self.installed_table.setItem(row, 0, QTableWidgetItem(display_name))
-            self.installed_table.setItem(row, 1, QTableWidgetItem(info.get("type", "unknown")))
-            self.installed_table.setItem(row, 2, QTableWidgetItem(info.get("version", "")))
-            self.installed_table.setItem(row, 3, QTableWidgetItem(info.get("path", "")))
-            self.installed_table.setItem(row, 4, QTableWidgetItem(info.get("date", "")))
-        self.log_msg(f"Таблица обновлена: {len(reg)} записей")
+        rows: List[Tuple[str, str, str, str, str, str, Dict[str, Any]]] = []
+        for key, entry in reg.items():
+            info = registry_store.normalize_entry(entry)
+            rows.append((key.split("|")[0], info.get("type", "unknown"), info.get("version", ""),
+                         info.get("path", ""), info.get("date", ""), ORIGIN_OWN_LABEL,
+                         {"kind": "registry", "key": key}))
+        targets = self._install_targets()
+        foreign = [c for c in scan_installed(targets, reg) if c.origin != "own"]
+        foreign.sort(key=lambda c: (c.version, c.kind, c.name.lower()))
+        for component in foreign:
+            label = KIND_LABELS.get(component.kind, component.kind)
+            if component.is_dir:
+                label += " (папка)"
+            rows.append((component.name, label, component.version or "—", str(component.path),
+                         component.mtime, ORIGIN_FOREIGN_LABEL,
+                         {"kind": "foreign", "component": component}))
+        self.installed_table.setRowCount(len(rows))
+        for row, (name, ftype, version, path, date, origin, meta) in enumerate(rows):
+            for column, value in enumerate((name, ftype, version, path, date, origin)):
+                item = QTableWidgetItem(value)
+                if column == 0:
+                    item.setData(Qt.UserRole, meta)
+                self.installed_table.setItem(row, column, item)
+        self.log_msg(f"Таблица обновлена: {len(reg)} записей реестра, "
+                     f"{len(foreign)} вне программы")
 
     def delete_selected(self):
-        selected_rows = set()
-        for item in self.installed_table.selectedItems():
-            selected_rows.add(item.row())
+        """Полное удаление выбранного (§8): файлы, обёртки, Startup и запись реестра.
+
+        При запущенном 3ds Max — блокировка. Для «чужого» (вне программы) — предупреждение
+        и попытка найти/удалить по стандартным путям и имени (с логированием результата).
+        """
+        selected_rows = sorted({item.row() for item in self.installed_table.selectedItems()})
         if not selected_rows:
             QMessageBox.information(self, "Удаление", "Не выбрано ни одной записи.")
             return
+        if is_max_running():
+            QMessageBox.warning(self, "⚠️ Max запущен",
+                                "Закройте 3ds Max перед удалением: файлы могут быть заняты.")
+            self.log_msg("⛔ Удаление отменено: 3ds Max запущен")
+            return
 
-        reply = QMessageBox.question(self, "Подтверждение",
-                                     f"Удалить выбранные скрипты ({len(selected_rows)} шт.) из реестра?\n"
-                                     "Файлы на диске не удаляются.",
+        metas: List[Dict[str, Any]] = []
+        for row in selected_rows:
+            item = self.installed_table.item(row, 0)
+            metas.append((item.data(Qt.UserRole) if item else None) or {})
+        own = [meta for meta in metas if meta.get("kind") == "registry"]
+        foreign = [meta for meta in metas if meta.get("kind") == "foreign"]
+
+        text = (f"Удалить выбранные компоненты ({len(metas)} шт.)?\n"
+                "Будут удалены установленные файлы, .mcr-обёртки, Startup-скрипты и записи реестра.")
+        if foreign:
+            text += ("\n\n⚠️ Среди выбранных есть установленные вне программы (вручную).\n"
+                     "Вычищено может быть не всё, пути неизвестны (устанавливалось вручную);\n"
+                     "программа попытается найти и удалить по стандартным путям и имени.")
+        reply = QMessageBox.question(self, "Подтверждение удаления", text,
                                      QMessageBox.Yes | QMessageBox.No)
         if reply != QMessageBox.Yes:
             return
 
         reg = get_registry()
-        keys_to_remove = []
-        for row in selected_rows:
-            name = self.installed_table.item(row, 0).text()
-            version = self.installed_table.item(row, 2).text()
-            key = f"{name}|{version}"
-            if key in reg:
-                keys_to_remove.append(key)
-
-        for key in keys_to_remove:
-            del reg[key]
-        save_registry(reg)
+        targets = self._install_targets()
+        removed_count = 0
+        for meta in own:
+            key = str(meta.get("key", ""))
+            entry = reg.get(key)
+            if entry is None:
+                continue
+            report = uninstall_record(key, entry, targets)
+            for line in report.logs:
+                self.log_msg(line)
+            if report.ok:
+                remove_from_registry(key)
+                removed_count += len(report.dest)
+                self.log_msg(f"🗑 Удалено «{key}» (файлов/папок: {len(report.dest)})")
+            elif report.handler == "UnknownInstaller":
+                remove_from_registry(key)
+                self.log_msg(f"⚠️ {report.message}: «{key}» — запись реестра удалена")
+            else:
+                self.log_msg(f"❌ Не удалось удалить «{key}»: {report.message}")
+        for meta in foreign:
+            component = meta.get("component")
+            if component is None:
+                continue
+            result = remove_foreign(component, targets, REGISTRY_FILE)
+            for line in result.logs:
+                self.log_msg(line)
+            removed_count += len(result.removed)
+            if result.failed:
+                self.log_msg(f"❌ «{component.name}»: не удалось удалить объектов — "
+                             f"{len(result.failed)}")
         self.refresh_installed_table()
-        self.log_msg(f"Удалено записей из реестра: {len(keys_to_remove)}")
+        self.log_msg(f"Удаление завершено. Удалено файлов/папок: {removed_count}")
+        QMessageBox.information(self, "Удаление",
+                                f"Удалено файлов/папок: {removed_count}\n"
+                                "Подробности — в «Журнале».")
 
     def check_max_state(self):
         running = is_max_running()

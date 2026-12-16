@@ -49,3 +49,40 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
   свои диалоги в том же стиле (PySide6), образцы не правились.
 * Бинарные `.mzp` — только метаданные и хеши, без распаковки и декомпиляции.
 * Наборы `_Starter-kit` / `_exe` / `_github-kit` — вне проекта, не копировались.
+
+## §6 Контент `test\_скрипты на тест\` — 4 файла, только чтение (перенесено 16.12.2026, задача §8)
+
+| Файл | Расш. | Б | SHA-256 (нач. 12) |
+|---|---|---|---|
+| `dragNDropReferences11.ms` | .ms | 35 709 | `33ea01a61f64` |
+| `sEdge.mcr` | .mcr | 14 925 | `8c2997d41e6f` |
+| `sculptTool_v1.0.mzp` | .mzp | 199 720 | `6e765f2db27a` |
+| `SplineCleaner_v1.86.mzp` | .mzp | 422 990 | `d5a6f2f62b6b` |
+
+Имена и хеши совпадают с копией в `old\Скрипты в 3д Макс\срипты на тест\`. Файлы
+для теста не изменяются и не перемещаются.
+
+## §7 Окна «О программе» и «Справка» (B11, `main.pyw`; перенесено 16.12.2026, задача §8)
+
+`about_text()`, `help_text()`, `InfoDialog`, `build_about_dialog()`, `build_help_dialog()`;
+вход — меню «Справка» (`F1`, «О программе»); заголовок — `APP_TITLE` (+ « (Администратор)»).
+Тексты — только из `app_meta.py`. Таблица «что/где» — выше в этом файле.
+
+## §4 История строк таблицы «Файлы» (перенесено 16.12.2026, задача §8)
+
+`main.pyw` — код деплойера; B11 — импорт `app_meta`, окна «О программе»/«Справка», меню
+«Справка» (`F1`), заголовок по `APP_TITLE`; §3 — проверка зависимостей с подсказкой
+(`_module_present`/`_fail_missing_module`), `run_as_admin()` после проверок, безопасный
+`input()` под pythonw; §6 — детект всех версий Max (`_to_year`, `_user_locale_dir`, путь из
+ключа версии и из Uninstall), кнопка «Закрыть», единый термин «скрипты»; §7 — `InstallWorker.run`
+на реестре `HANDLERS` (`install_file`), `_create_macro` убран, `_handle_mzp` — обёртка над
+`MzpInstaller`; §8 — реестр через `registry_store`, воркер пишет `paths=dest` и вызывает
+`verify_install`, таблица «Установленные» с колонкой «Источник» и сканом, полное удаление в
+`delete_selected` (блокировка при Max).
+
+`installers.py` — §7: контракт `Installer` (`can_handle` / `install`), `Target`, `Report`,
+обработчики `MsInstaller`, `PyInstallerFile`, `McrInstaller`, `MzpInstaller`, `PluginInstaller`,
+`UnknownInstaller`, реестр `HANDLERS`, выбор по confidence (порог 0.5) и fallback (≥ 0.3);
+§8: `uninstall(record, targets)` у всех обработчиков, `InstallRecord`, защита путей
+(`allowed_uninstall_roots`, `is_safe_uninstall_path`), `uninstall_file`/`uninstall_record`,
+`verify_install`; ядро без Qt.

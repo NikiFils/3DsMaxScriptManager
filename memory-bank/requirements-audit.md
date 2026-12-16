@@ -249,3 +249,63 @@ class Installer(Protocol):
   обёртка только `.ms/.mse`, отказ `.dlu/.dlt/.flt`, перезапись `.mcr`, `InstallWorker.run`
   целиком с `registry.json` и уведомлением, 4 реальных образца `test\_скрипты на тест\`);
   smoke окна offscreen — 3 версии Max, about/help, `APP_VERSION` = `1.0`.
+
+### 5.9 Удаление, реестр, скан установленного (B17), техпроверка (§8, 16.12.2026)
+
+* **`uninstall` в контракте** (`installers.py`, 473 → 790 стр.): `Installer.uninstall(record,
+  targets) -> Report`; `InstallRecord` (`key`, `name`, `type`, `version`, `paths`, `origin`,
+  `date`; `from_registry` понимает старый `path` и новый `paths`). Реализации: `MsInstaller`
+  (`.ms/.mse` + `.mcr`-обёртка, в т.ч. по имени для старых записей), `PyInstallerFile`
+  (`.py`, обёртки нет), `McrInstaller`, `PluginInstaller`, `MzpInstaller` (всё, что принёс
+  архив, + Startup-лаунчеры `_AutoDeploy_Install_*`/`_AutoDeploy_Run_*`); `UnknownInstaller` —
+  отказ («файлы не тронуты»). Диспетчеры: `uninstall_file`, `uninstall_record`
+  (`_uninstall_handler_for` — по типу `mzp` или расширению).
+* **Защита удаления:** `allowed_uninstall_roots(targets)` (стандартные папки Max:
+  `<корень Max>`, папка локали пользователя, `ApplicationPlugins` в ProgramData / %APPDATA% /
+  `Program Files\Autodesk`, `%LOCALAPPDATA%\Autodesk\3dsMax`);
+  `is_safe_uninstall_path` — путь обязан лежать **внутри** корня, а корень Max
+  (`3dsmax.exe`) не удаляется никогда: в реестре старого формата путь — именно корень Max
+  (`sculptTool_v1.0.mzp___2024`), в `D:/ИИ/…` — путь вне стандартных папок. Отказы и ошибки
+  пишутся в журнал; `remove_install_path` возвращает `(удалено, была_ошибка)`.
+* **Реестр (`registry_store.py`, 174 стр., без Qt, B23-часть):** запись
+  `имя|версия → {type, path, paths, version, date, origin}`; `load` (битый/нет файла → `{}`),
+  `save` — **атомарно** (tmp `registry.json.<pid>.tmp` в той же папке + `os.replace`),
+  `normalize_entry` (старый формат → `paths`/`origin`, файл не переписывается),
+  `add(paths=...)`, `remove`, `is_installed`, `remove_keys_for_paths`, `registry_paths`.
+  Реальный `registry.json` (15 записей старого формата) читается, при записи не теряется.
+* **Скан (`inventory.py`, 366 стр., без Qt, B17):** верхний уровень стандартных папок —
+  `<корень Max>\scripts`, `\plugins`, `\macroScripts`; папка локали
+  (`…\3dsMax\<год> - 64bit\<язык>`) → `scripts`, `usermacros`, `Scripts\Startup`; легаси
+  `<год>\<язык>` (если есть и отличается); пакеты `ApplicationPlugins` (один раз, версия — из
+  года в имени пакета). Пропускаются стоковые `Macro_*.mcr` (94–103 в каждой версии),
+  `__pycache__`, `.ini/.txt/.log/.png/...`. `origin`: путь есть в реестре или имя наше
+  (`_AutoDeploy_*`, `AutoDeploy_Notification*`) → `own`, иначе `foreign`. `Component` —
+  `name/path/kind/version/origin/is_dir/size/mtime`; `KIND_LABELS` — подписи для таблицы.
+* **Удаление «чужого»:** `remove_foreign(component, targets, registry_file)` — сам путь +
+  `find_by_name` (одноимённые файлы, `<stem>.mcr`, `_AutoDeploy_*` в стандартных папках),
+  та же защита; `RemovalResult` (removed/skipped/failed/registry_keys_removed/logs);
+  устаревшие записи реестра на удалённые пути снимаются `remove_keys_for_paths`.
+* **Техпроверка:** `verify_install(report, target, registry_file=None)` — `dest` не пуст,
+  каждый путь существует (файл не пуст, размер = исходнику при совпадении имени),
+  `.mcr`-обёртка у `MsInstaller`, Startup-лаунчер у `.mzp`, запись `имя|версия` в реестре.
+  `InstallWorker.run`: при провале строка отчёта `❌ Ошибка: проверка не пройдена: <причины>`
+  + строка в «Журнал», успех не засчитывается (не молчаливый успех).
+* **UI (`main.pyw`, 941 → 1013 стр.):** таблица «Установленные скрипты» — 6 колонок
+  (+ «Источник»: «установлено программой» / «вне программы (вручную)»), строки = записи
+  реестра + найденное сканом «чужое»; «🔄 Обновить» пересканирует; `delete_selected` —
+  блокировка при запущенном Max (`is_max_running`), предупреждение для «чужого» («вычищено
+  может быть не всё…»), удаление файлов/обёрток/Startup/записей; для нераспознанного типа
+  (`Carve2.png`, `mzp-archive`) удаляется только запись реестра. Справка обновлена.
+* **Факт на машине (16.12.2026):** пользовательские `2014`, `2014 - 64bit`, `2022 - 64bit`,
+  `2024`, `2024 - 64bit` (ENU + CHS/DEU/FRA/JPN/KOR/PTB/«ENU — копия»), легаси `2014\ENU`,
+  `2024\ENU`; системные `3ds Max 2014/2022/2024`; пакеты —
+  `ProgramData\Autodesk\ApplicationPlugins` (16, в т.ч. `3dsmax-civilview-2024-1.2.0.0`,
+  `MAXtoA_2024`, `VRay3dsMax2024`, `Curlipse 3ds Max 2014…2024`), `%APPDATA%\...\ApplicationPlugins`
+  (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` — нет. Скан: 359 строк =
+  15 своих + 344 «вне программы» (макросы 238, плагины 45 + 7 папок, скрипты 1 + 32 папки,
+  Startup 3 + 1 папка, пакеты 17).
+* **Проверено:** headless `test\_check8.py` — 130/130; smoke UI offscreen `test\_smoke8.py` —
+  28/28 (таблица 359 строк, справка, блокировка при Max, `delete_selected`, `InstallWorker.run`).
+* **Не реализовано (→ §9):** `.dlu/.dlt/.flt`, drag-and-drop на окно Max, менеджер скриптов;
+  защита от второго экземпляра и логи (B23) — не в §8; `.py` по-прежнему только копируется
+  в `scripts` (запуск в Max — отложенная задача `B27` в `backlog_frozen.md`).

@@ -1,0 +1,366 @@
+"""Скан установленного в 3ds Max (B17) и удаление «чужого» (§8). Ядро без Qt.
+
+Что сканируется — только верхний уровень стандартных папок (файлы и папки-компоненты):
+
+* системные: `<корень Max>\\scripts`, `\\plugins`, `\\macroScripts` (стоковые `Macro_*.mcr`
+  пропускаются — их по 90–103 в каждой версии);
+* пользовательские: `%LOCALAPPDATA%\\Autodesk\\3dsMax\\<год> - 64bit\\<язык>` →
+  `scripts`, `usermacros`, `Scripts\\Startup`; плюс старая папка `<год>\\<язык>`
+  (до 2013/легаси), если она есть и отличается от выбранной локали;
+* пакеты: `ApplicationPlugins` в `%PROGRAMDATA%`, `%APPDATA%` и `Program Files\\Autodesk`.
+
+Пометка «своё / чужое»: путь есть в `registry.json` (`paths` или старый `path`) или имя
+наше (`_AutoDeploy_*`, `AutoDeploy_Notification*`) → `origin="own"`, остальное — `foreign`
+(«вне программы (вручную)»). Скан ничего не меняет на диске.
+
+Удаление «чужого» (`remove_foreign`): сам путь + найденное по имени в стандартных папках
+(обёртка `<stem>.mcr`, `_AutoDeploy_*`, одноимённые файлы), с той же защитой, что и у
+`uninstall` (`installers.is_safe_uninstall_path`): корень Max и пути вне стандартных папок
+не трогаются, всё удалённое пишется в журнал.
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+import installers
+import registry_store
+from installers import Target
+
+# Подписи видов компонентов для таблицы «Установленные»
+KIND_LABELS = {
+    "scripts": "скрипт",
+    "plugins": "плагин",
+    "macroscripts": "макрос",
+    "usermacros": "макрос",
+    "startup": "Startup",
+    "package": "пакет",
+}
+
+# Что не считаем компонентом (конфиги, логи, картинки, кэши)
+SKIP_DIR_NAMES = {"__pycache__", ".git"}
+SKIP_EXTS = {".ini", ".txt", ".log", ".pdf", ".chm", ".htm", ".html", ".xml", ".json",
+             ".db", ".dsx", ".dsk", ".bak", ".pyc", ".pyo", ".png", ".jpg", ".jpeg",
+             ".ico", ".bmp", ".tif", ".tiff", ".dat", ".lnk", ".tmp"}
+
+# Стоковые макросы Autodesk в <корень Max>\macroScripts
+STOCK_MACRO_PREFIX = "macro_"
+# Наши служебные файлы в Startup — «установлено программой»
+OUR_NAME_PREFIXES = ("_autodeploy_", "autodeploy_notification")
+# Расширения, по которым ищем «одноимённое» при удалении «чужого»
+FIND_NAME_EXTS = (".ms", ".mse", ".mcr", ".py", ".dll", ".dlm", ".dlt", ".flr", ".dlr",
+                  ".bmi", ".gup")
+PACKAGE_YEAR_RE = re.compile(r"(20\d\d)")
+
+
+def _norm(path: Any) -> str:
+    """Нормализованный путь для сравнения (регистр и слэши не важны)."""
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+@dataclass(frozen=True)
+class Component:
+    """Найденный компонент 3ds Max: файл, папка-скрипт или пакет ApplicationPlugins."""
+    name: str
+    path: Path
+    kind: str                 # scripts | plugins | macroscripts | usermacros | startup | package
+    version: str = ""         # версия Max (год) или "" — пакет без версии в имени
+    origin: str = "foreign"   # own — установлено программой, foreign — вне программы
+    is_dir: bool = False
+    size: int = 0
+    mtime: str = ""
+
+
+@dataclass
+class RemovalResult:
+    """Итог удаления «чужого»: что удалено, пропущено, не удалось."""
+    name: str = ""
+    ok: bool = True
+    removed: List[Path] = field(default_factory=list)
+    skipped: List[Path] = field(default_factory=list)
+    failed: List[Tuple[Path, str]] = field(default_factory=list)
+    registry_keys_removed: List[str] = field(default_factory=list)
+    logs: List[str] = field(default_factory=list)
+
+
+# --- СКАН (B17) ---
+
+def _stat_info(item: Path) -> Tuple[bool, int, str]:
+    """(это_папка, размер_файла, дата изменения) — ошибки доступа не роняют скан."""
+    try:
+        is_dir = item.is_dir()
+        st = item.stat()
+    except OSError:
+        return False, 0, ""
+    size = 0 if is_dir else st.st_size
+    try:
+        mtime = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+    except (OSError, OverflowError, ValueError):
+        mtime = ""
+    return is_dir, size, mtime
+
+
+def locale_dir_of(target: Target) -> Optional[Path]:
+    """Папка языковой локали пользователя (`…\\3dsMax\\2024 - 64bit\\ENU`)."""
+    if target.usermacros:
+        return Path(target.usermacros).parent
+    if target.scripts_user:
+        return Path(target.scripts_user).parent
+    if target.startup:
+        return Path(target.startup).parent.parent
+    return None
+
+
+def legacy_user_dir(target: Target) -> Optional[Path]:
+    """Старая пользовательская папка `<год>\\<язык>` (без « - 64bit»), если она есть."""
+    local = os.environ.get("LOCALAPPDATA")
+    if not local or not target.version:
+        return None
+    language = target.language or "ENU"
+    legacy = Path(local) / "Autodesk" / "3dsMax" / str(target.version) / language
+    return legacy if legacy.is_dir() else None
+
+
+def _script_folder(base: Path) -> Path:
+    """`scripts` или `Scripts` — как реально называется папка (регистр Windows)."""
+    for name in ("scripts", "Scripts"):
+        candidate = base / name
+        if candidate.is_dir():
+            return candidate
+    return base / "scripts"
+
+
+def target_locations(target: Target) -> List[Tuple[Path, str, bool]]:
+    """Стандартные папки одной версии Max: `(папка, вид, пропускать_стоковые)`."""
+    locations: List[Tuple[Path, str, bool]] = []
+    if target.root:
+        root = Path(target.root)
+        locations.append((root / "scripts", "scripts", False))
+        locations.append((root / "plugins", "plugins", False))
+        locations.append((root / "macroScripts", "macroscripts", True))
+    locale_dir = locale_dir_of(target)
+    if locale_dir:
+        startup = Path(target.startup) if target.startup else locale_dir / "Scripts" / "Startup"
+        locations.append((locale_dir / "scripts", "scripts", False))
+        locations.append((locale_dir / "usermacros", "usermacros", False))
+        locations.append((startup, "startup", False))
+    legacy = legacy_user_dir(target)
+    if legacy and (not locale_dir or _norm(legacy) != _norm(locale_dir)):
+        locations.append((_script_folder(legacy), "scripts", False))
+        locations.append((legacy / "usermacros", "usermacros", False))
+        locations.append((_script_folder(legacy) / "Startup", "startup", False))
+    return locations
+
+
+def _collect(folder: Path, kind: str, version: str, own_paths: Set[str],
+             into: List[Component], skip_stock: bool = False,
+             seen: Optional[Set[str]] = None) -> None:
+    """Собрать верхний уровень одной папки в `into` (с пометкой «своё/чужое»)."""
+    if not folder.is_dir():
+        return
+    try:
+        entries = sorted(folder.iterdir(), key=lambda p: p.name.lower())
+    except OSError:
+        return
+    for item in entries:
+        lower = item.name.lower()
+        if lower in SKIP_DIR_NAMES:
+            continue
+        if skip_stock and lower.startswith(STOCK_MACRO_PREFIX):
+            continue
+        is_dir, size, mtime = _stat_info(item)
+        if not is_dir and item.suffix.lower() in SKIP_EXTS:
+            continue
+        norm = _norm(item)
+        if seen is not None:
+            if norm in seen:
+                continue
+            seen.add(norm)
+        own = norm in own_paths or lower.startswith(OUR_NAME_PREFIXES)
+        into.append(Component(name=item.name, path=item, kind=kind, version=version,
+                              origin="own" if own else "foreign", is_dir=is_dir,
+                              size=size, mtime=mtime))
+
+
+def package_roots(targets: Sequence[Target] = ()) -> List[Path]:
+    """Папки ApplicationPlugins: ProgramData, %APPDATA%, `Program Files\\Autodesk` у целей."""
+    roots: List[Path] = []
+    for env_key in ("PROGRAMDATA", "APPDATA"):
+        base = os.environ.get(env_key)
+        if base:
+            roots.append(Path(base) / "Autodesk" / "ApplicationPlugins")
+    for target in targets:
+        if target.root:
+            roots.append(Path(target.root).parent / "ApplicationPlugins")
+    unique: Set[str] = set()
+    result: List[Path] = []
+    for root in roots:
+        norm = _norm(root)
+        if norm not in unique:
+            unique.add(norm)
+            result.append(root)
+    return result
+
+
+def scan_packages(targets: Sequence[Target], own_paths: Set[str]) -> List[Component]:
+    """Пакеты ApplicationPlugins один раз: версия — из года в имени пакета (если известна)."""
+    known_years = {str(t.version) for t in targets if t.version}
+    components: List[Component] = []
+    seen: Set[str] = set()
+    for root in package_roots(targets):
+        if not root.is_dir():
+            continue
+        try:
+            packages = sorted(root.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        for package in packages:
+            if not package.is_dir():
+                continue
+            norm = _norm(package)
+            if norm in seen:
+                continue
+            seen.add(norm)
+            match = PACKAGE_YEAR_RE.search(package.name)
+            version = match.group(1) if match and match.group(1) in known_years else ""
+            _is_dir, _size, mtime = _stat_info(package)
+            components.append(Component(name=package.name, path=package, kind="package",
+                                        version=version,
+                                        origin="own" if norm in own_paths else "foreign",
+                                        is_dir=True, size=0, mtime=mtime))
+    return components
+
+
+def scan_target(target: Target, own_paths: Optional[Set[str]] = None,
+                seen: Optional[Set[str]] = None) -> List[Component]:
+    """Скан стандартных папок одной версии Max (верхний уровень)."""
+    own = own_paths or set()
+    components: List[Component] = []
+    for folder, kind, skip_stock in target_locations(target):
+        _collect(Path(folder), kind, str(target.version), own, components, skip_stock, seen)
+    return components
+
+
+def scan_installed(targets: Sequence[Target],
+                   registry: Optional[Dict[str, Any]] = None) -> List[Component]:
+    """Скан всех версий Max + ApplicationPlugins: свои и чужие компоненты с пометкой origin."""
+    own_paths = registry_store.registry_paths(registry or {})
+    seen: Set[str] = set()
+    components: List[Component] = []
+    for target in targets:
+        components.extend(scan_target(target, own_paths, seen))
+    components.extend(scan_packages(targets, own_paths))
+    return components
+
+
+# --- УДАЛЕНИЕ «ЧУЖОГО» (§8) ---
+
+def _search_dirs(targets: Sequence[Target] = ()) -> List[Path]:
+    """Где искать «одноимённое»: все стандартные папки целей + ApplicationPlugins."""
+    dirs: List[Path] = []
+    for target in targets:
+        for folder, _kind, _skip in target_locations(target):
+            dirs.append(Path(folder))
+    dirs.extend(package_roots(targets))
+    unique: Set[str] = set()
+    result: List[Path] = []
+    for folder in dirs:
+        norm = _norm(folder)
+        if norm not in unique:
+            unique.add(norm)
+            result.append(folder)
+    return result
+
+
+def _stem_of(name: str) -> str:
+    """Имя без расширения, если расширение — из известных (иначе имя как есть)."""
+    base = Path(str(name))
+    if base.suffix.lower() in FIND_NAME_EXTS:
+        return base.stem
+    return str(name)
+
+
+def find_by_name(name: str, targets: Sequence[Target] = ()) -> List[Path]:
+    """Найти файлы/папки с тем же именем (или обёртку/лаунчер по stem) в стандартных папках."""
+    if not name:
+        return []
+    stem = _stem_of(name)
+    wanted = {
+        str(name).lower(),
+        f"{stem}.mcr".lower(),
+        f"{stem}.ms".lower(),
+        f"_autodeploy_run_{stem}.ms".lower(),
+        f"_autodeploy_install_{stem}.ms".lower(),
+    }
+    found: List[Path] = []
+    seen: Set[str] = set()
+    for folder in _search_dirs(targets):
+        if not folder.is_dir():
+            continue
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            continue
+        for item in entries:
+            lower = item.name.lower()
+            is_file = False
+            try:
+                is_file = item.is_file()
+            except OSError:
+                pass
+            if lower in wanted or (is_file and item.stem.lower() == stem.lower()):
+                norm = _norm(item)
+                if norm not in seen:
+                    seen.add(norm)
+                    found.append(item)
+    return found
+
+
+def remove_foreign(component: Component, targets: Sequence[Target] = (),
+                   registry_file: Optional[Path] = None) -> RemovalResult:
+    """Попытка полностью удалить «чужое»: сам путь + найденное по имени в стандартных папках.
+
+    Удаление — только внутри стандартных папок Max (та же защита, что у `uninstall`):
+    корень Max (`3dsmax.exe`) и пути вне стандартных папок — пропуск с записью в журнал.
+    `registry_file` (если задан) — из реестра убираются записи, чьи пути удалены.
+    """
+    result = RemovalResult(name=component.name)
+    roots = installers.allowed_uninstall_roots(targets)
+
+    candidates: List[Path] = [Path(component.path)]
+    known = {_norm(component.path)}
+    for item in find_by_name(component.name, targets):
+        norm = _norm(item)
+        if norm not in known:
+            known.add(norm)
+            candidates.append(item)
+    result.logs.append(f"🔎 «{component.name}»: найдено путей — {len(candidates)}")
+
+    for path in candidates:
+        if not path.exists():
+            result.logs.append(f"⏭️ Уже нет: {path}")
+            continue
+        allowed, reason = installers.is_safe_uninstall_path(path, roots)
+        if not allowed:
+            result.skipped.append(path)
+            result.logs.append(f"⚠️ Не удалено ({reason}): {path}")
+            continue
+        removed, had_error = installers.remove_install_path(path, roots, result.logs)
+        if removed:
+            result.removed.append(path)
+        elif had_error:
+            result.failed.append((path, "ошибка удаления"))
+
+    result.ok = not result.failed
+    if registry_file is not None and result.removed:
+        for key in registry_store.remove_keys_for_paths(Path(registry_file), result.removed):
+            result.registry_keys_removed.append(key)
+            result.logs.append(f"🧹 Убрана запись реестра: {key}")
+    if not result.removed:
+        result.logs.append("ℹ️ Ничего не удалено — файлы не найдены или вне стандартных папок Max")
+    return result
+

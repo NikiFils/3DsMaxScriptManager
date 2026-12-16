@@ -74,9 +74,19 @@ import registry_store
 # --- Скан установленного (B17) и удаление «чужого» (§8): ядро без Qt — `inventory.py` ---
 from inventory import KIND_LABELS, scan_installed, remove_foreign
 
+# --- Совместимость с выбранной версией Max (§9, B15): предупреждение, не запрет — `compat.py` ---
+import compat
+
+# --- Перетаскивание файлов в окно Max (§9, B15): подготовка папки — `maxdrop.py` ---
+import maxdrop
+
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
 ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
+
+# Что принимает очередь: прежние типы + новые плагины (§9, B15: .dlu, .dlt, .flt)
+QUEUE_EXTENSIONS = ('.ms', '.mcr', '.py', '.dlm', '.dll', '.mzp', '.mse',
+                    '.dlu', '.dlt', '.flt')
 
 # --- Права администратора: после проверок, чтобы ошибки зависимостей были видны до UAC ---
 run_as_admin()
@@ -393,13 +403,15 @@ class InstallWorker(QThread):
     report = Signal(str, str, str, bool, str)
     finished = Signal(int)
 
-    def __init__(self, files: List[str], target_version: Dict[str, Any], block_if_running: bool, overwrite_flags: Dict[str, bool]):
+    def __init__(self, files: List[str], target_version: Dict[str, Any], block_if_running: bool, overwrite_flags: Dict[str, bool],
+                 check_compat: bool = True):
         super().__init__()
         self.files = files
         self.target = target_version
         self.target_obj = Target.from_dict(target_version)
         self.block_if_running = block_if_running
         self.overwrite_flags = overwrite_flags
+        self.check_compat = check_compat   # §9: анализ совместимости (только предупреждение)
 
     def _handle_mzp(self, src: Path, max_root: Path, usermacros: Optional[Path], version: str) -> Tuple[bool, List[str]]:
         """Точка совместимости (§7): распаковка MZP перенесена в `MzpInstaller`.
@@ -456,6 +468,16 @@ class InstallWorker(QThread):
 
             ext = src.suffix.lower()
 
+            # §9: анализ совместимости — только предупреждение, установка НЕ блокируется
+            compat_warning = ""
+            if self.check_compat:
+                verdict = compat.check(src, str(version or ""))
+                line = verdict.log_line(src.name)
+                if line:
+                    self.log.emit(line)
+                if verdict.is_warning:
+                    compat_warning = verdict.message
+
             try:
                 # §7: выбор обработчика по расширению/содержимому (реестр `HANDLERS`), fallback при ok=False
                 result = install_file(src, self.target_obj)
@@ -471,7 +493,8 @@ class InstallWorker(QThread):
                         result, self.target_obj,
                         REGISTRY_FILE if result.registry_type else None)
                     if checked:
-                        self.report.emit(src.name, result.kind, str(result.dest_dir or ""), True, "")
+                        self.report.emit(src.name, result.kind, str(result.dest_dir or ""), True,
+                                         compat_warning)
                         success_count += 1
                         installed_names.append(src.name)
                     else:
@@ -547,7 +570,7 @@ def help_text() -> str:
         "архивов и всего остального, что устанавливает программа.",
         "",
         "Основные действия:",
-        "1. Перетащите файлы (.ms, .mcr, .py, .dlm, .dll, .mzp, .mse) в верхнюю область окна",
+        "1. Перетащите файлы (" + ", ".join(QUEUE_EXTENSIONS) + ") в верхнюю область окна",
         "   или нажмите на неё и выберите файлы.",
         "2. Выберите версию 3ds Max в списке «Версия 3ds Max».",
         "3. При необходимости включите «Блок если Max запущен» — пока 3ds Max открыт,",
@@ -561,11 +584,28 @@ def help_text() -> str:
         "   попытка найти/удалить по стандартным путям и имени (вычищено может быть не всё).",
         "   При запущенном 3ds Max удаление заблокировано — закройте Max.",
         "",
+        "Проверка совместимости (предупреждение, не запрет):",
+        "  • у пакета читается PackageContents.xml (SeriesMin/SeriesMax) и сравнивается",
+        "    с выбранной версией 3ds Max;",
+        "  • у .ms/.mse — эвристика: maxVersion() в скрипте и упоминание года Max;",
+        "  • у плагина без PackageContents.xml — общее предупреждение;",
+        "  • предупреждение попадает в «Журнал» и в «Отчёт установки» (⚠️ рядом с «Успешно»),",
+        "    установка при этом продолжается. Флажок «Проверять совместимость» отключает",
+        "    проверку целиком.",
+        "",
         "Куда устанавливается:",
         "  • .ms, .py, .mse — в папку scripts выбранной версии 3ds Max;",
         "  • .mcr — в usermacros;",
         "  • .dll, .dlm — в plugins;",
+        "  • .dlu, .dlt, .flt — в plugins; если рядом есть PackageContents.xml — пакет",
+        "    целиком ставится в ApplicationPlugins (ProgramData → Program Files → %APPDATA%);",
         "  • .mzp — распаковка по папкам архива (scripts, plugins, macroscripts, ui, ...).",
+        "",
+        "Перетаскивание в окно 3ds Max:",
+        "  • «Подготовить перетаскивание в Max» копирует файлы очереди (.ms, .mcr, .mzp)",
+        "    в папку %LOCALAPPDATA%\\AutoDeploy\\DropToMax и открывает её: перетащите файл",
+        "    в окно 3ds Max вручную. Программа перетаскивание не эмулирует — надёжного",
+        "    программного способа бросить файл в окно Max нет.",
         "",
         "Прочее:",
         "  • «Обновить» — обновить таблицу «Установленные скрипты» и повторно просканировать",
@@ -644,7 +684,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
 
-        self.drop = QLabel("📥 Перетащите файлы\n(.ms, .mcr, .py, .dlm, .dll, .mzp, .mse)\n\n💡 Если перетаскивание не работает, нажмите сюда для выбора файлов")
+        self.drop = QLabel("📥 Перетащите файлы\n(" + ", ".join(QUEUE_EXTENSIONS) + ")\n\n💡 Если перетаскивание не работает, нажмите сюда для выбора файлов")
         self.drop.setAlignment(Qt.AlignCenter)
         self.drop.setStyleSheet("QLabel{border:2px dashed #888;padding:20px;background:#f5f5f5;}")
         self.drop.mousePressEvent = self.browse_via_label
@@ -682,7 +722,19 @@ class MainWindow(QMainWindow):
         btn_folder = QPushButton("📁 Открыть папку скриптов")
         btn_folder.clicked.connect(self.open_folder)
         btn_row.addWidget(btn_folder)
+        # §9: минимальный drag-and-drop в окно Max — подготовить папку и открыть её
+        self.btn_dropmax = QPushButton("📂 Подготовить перетаскивание в Max")
+        self.btn_dropmax.setToolTip("Собрать файлы очереди в отдельную папку и открыть её: "
+                                    "перетащите файл в окно 3ds Max вручную")
+        self.btn_dropmax.clicked.connect(self.prepare_drop_to_max)
+        btn_row.addWidget(self.btn_dropmax)
         btn_row.addStretch()
+        # §9: анализ совместимости (предупреждение, установку не блокирует)
+        self.chk_compat = QCheckBox("🔎 Проверять совместимость")
+        self.chk_compat.setChecked(True)
+        self.chk_compat.setToolTip("Предупреждать, если файл заявлен для другой версии 3ds Max; "
+                                   "установку не блокирует")
+        btn_row.addWidget(self.chk_compat)
         main_layout.addLayout(btn_row)
 
         self.prog = QProgressBar()
@@ -744,7 +796,8 @@ class MainWindow(QMainWindow):
         self.browse_files()
 
     def browse_files(self):
-        allowed_ext = "All (*.ms *.mcr *.py *.dlm *.dll *.mzp *.mse)"
+        masks = " ".join(f"*{ext}" for ext in QUEUE_EXTENSIONS)
+        allowed_ext = f"Поддерживаемые файлы ({masks});;Все файлы (*)"
         files, _ = QFileDialog.getOpenFileNames(self, "Выбор файлов", "", allowed_ext)
         for f in files:
             self.list.addItem(f)
@@ -754,10 +807,9 @@ class MainWindow(QMainWindow):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        allowed_ext = ('.ms', '.mcr', '.py', '.dlm', '.dll', '.mzp', '.mse')
         for url in e.mimeData().urls():
             file_path = url.toLocalFile()
-            if Path(file_path).suffix.lower() in allowed_ext:
+            if Path(file_path).suffix.lower() in QUEUE_EXTENSIONS:
                 self.list.addItem(file_path)
             else:
                 self.log_msg(f"⚠️ Пропущен неподдерживаемый файл: {Path(file_path).name}")
@@ -773,6 +825,8 @@ class MainWindow(QMainWindow):
         self.report_table.setItem(row, 1, QTableWidgetItem(filetype))
         self.report_table.setItem(row, 2, QTableWidgetItem(dest_path))
         status_text = "✅ Успешно" if status else f"❌ Ошибка: {error_msg}"
+        if status and error_msg:          # §9: предупреждение о совместимости рядом с успехом
+            status_text += f" ⚠️ {error_msg}"
         self.report_table.setItem(row, 3, QTableWidgetItem(status_text))
 
     def _install_targets(self) -> List[Target]:
@@ -920,6 +974,38 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.warning(self, "Ошибка", "Не выбрана версия 3ds Max")
 
+    def prepare_drop_to_max(self):
+        """Минимальный drag-and-drop в окно Max (§9): собрать файлы очереди в папку и открыть её.
+
+        Перетаскивание программа не эмулирует (аудит — `maxdrop.py` и
+        `requirements-audit.md` §5.10): файлы копируются в `…\\AutoDeploy\\DropToMax`,
+        пользователь перетаскивает их в окно 3ds Max сам.
+        """
+        files = [Path(self.list.item(i).text()) for i in range(self.list.count())]
+        if not files:
+            QMessageBox.information(self, "Нет файлов",
+                                    "Очередь пуста — добавьте файлы (.ms, .mcr, .mzp), "
+                                    "которые нужно перетащить в 3ds Max.")
+            return
+        prep = maxdrop.prepare_drop_folder(files)
+        for line in prep.logs:
+            self.log_msg(line)
+        if prep.folder is None:
+            QMessageBox.warning(self, "Перетаскивание в 3ds Max",
+                                "Не удалось создать папку для перетаскивания — "
+                                "подробности в «Журнале».")
+            return
+        try:
+            os.startfile(str(prep.folder))
+        except OSError as e:
+            self.log_msg(f"⚠️ Не удалось открыть папку {prep.folder}: {e}")
+        QMessageBox.information(self, "Перетаскивание в 3ds Max",
+                                f"Файлов подготовлено: {len(prep.copied)}\n"
+                                f"Папка: {prep.folder}\n\n"
+                                "Перетащите нужный файл из этой папки в окно 3ds Max.\n"
+                                "Программа перетаскивание не эмулирует: надёжного программного "
+                                "способа бросить файл в окно Max нет — файл обработает сам Max.")
+
     def log_msg(self, msg: str):
         self.log_view.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
         log_message(msg)
@@ -963,7 +1049,8 @@ class MainWindow(QMainWindow):
         self.prog.setMaximum(len(files))
         self.prog.setValue(0)
 
-        self.worker = InstallWorker(files, data, self.chk_max.isChecked(), overwrite_flags)
+        self.worker = InstallWorker(files, data, self.chk_max.isChecked(), overwrite_flags,
+                                    check_compat=self.chk_compat.isChecked())
         self.worker.progress.connect(self.prog.setValue)
         self.worker.log.connect(self.log_msg)
         self.worker.report.connect(self.add_report_row)

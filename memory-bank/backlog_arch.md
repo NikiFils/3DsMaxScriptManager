@@ -34,3 +34,6 @@
 > при сокращении живого файла до лимита 8 КБ.
 > Пополнено §7 (B22, B24) дословно из `backlog.md` при сокращении живого файла до лимита 8 КБ.
 > Пополнено §8 (B17) дословно из `backlog.md` при сокращении живого файла до лимита 8 КБ.
+> Пополнено §9 (B15) дословно из `backlog.md` при сокращении живого файла до лимита 8 КБ.
+
+| B15 | Автоопределение способа установки (треб. 2): `.dlu/.dlt/.flt`, анализ содержимого (`macroScript`, `install.ms`), drag-and-drop на окно Max, менеджер скриптов | фича | высокий | готово | §9: `DluInstaller` — `.dlu/.dlt/.flt` в `plugins`, пакет с `PackageContents.xml` — в `ApplicationPlugins` (ProgramData → Program Files → %APPDATA%), `uninstall`/`verify_install`/реестр (`plugin`/`package`); совместимость — `compat.py` (SeriesMin/SeriesMax, эвристика `.ms/.mse`, предупреждение без блокировки); drag-and-drop — аудит 4 вариантов (`maxdrop.py`), минимум: папка `DropToMax` + Проводник; менеджер скриптов — неавтоматизируемо (`fileIn`/ScriptPackager только в живой сессии Max, COM `Max.Application` нет), обоснование в `requirements-audit.md` §5.10 | §9 | 16.12.2026 |

@@ -309,3 +309,82 @@ class Installer(Protocol):
 * **Не реализовано (→ §9):** `.dlu/.dlt/.flt`, drag-and-drop на окно Max, менеджер скриптов;
   защита от второго экземпляра и логи (B23) — не в §8; `.py` по-прежнему только копируется
   в `scripts` (запуск в Max — отложенная задача `B27` в `backlog_frozen.md`).
+
+### 5.10 Новые типы (`.dlu/.dlt/.flt`, пакеты), совместимость, drag-and-drop, менеджер скриптов (§9, 16.12.2026)
+
+* **`DluInstaller` (`installers.py`, 790 → 936 стр.).** `can_handle`: 0.8 за расширение
+  + 0.1 за `MZ`-заголовок + 0.1 за найденный `PackageContents.xml`. Если
+  `PackageContents.xml` есть в папке файла или выше (до 3 уровней:
+  `…\<Пакет>\Contents\plugins\x.dlu` → `…\<Пакет>\PackageContents.xml`) — **пакет**: вся
+  папка пакета копируется в `ApplicationPlugins\<имя пакета>`, корень выбирается по
+  доступности: `%PROGRAMDATA%\Autodesk\ApplicationPlugins` →
+  `Program Files\Autodesk\ApplicationPlugins` → `%APPDATA%\Autodesk\ApplicationPlugins`
+  (`package_install_roots` / `choose_package_root`, проба записи — `_is_writable_dir`).
+  Иначе — **плагин**: копия в `plugins` выбранной версии. `registry_type` = `plugin` или
+  `package`, путь (`paths`, `type`, `version`) пишется в `registry.json`.
+  `uninstall` — базовый (пути записи, `rmtree` для папки, защита `is_safe_uninstall_path`:
+  `ApplicationPlugins` уже в `allowed_uninstall_roots`); `_uninstall_handler_for` понимает
+  `type=package` и `.dlu/.dlt/.flt`. `verify_install` для `package` дополнительно требует
+  `PackageContents.xml` в папке пакета. `HANDLERS`: `MsInstaller, PyInstallerFile,
+  McrInstaller, MzpInstaller, PluginInstaller, DluInstaller, UnknownInstaller`. Логика
+  `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` не менялась.
+
+* **Совместимость (`compat.py`, новый, 284 стр., без Qt).** Правило Заказчика —
+  предупреждение, **не запрет**: `compat.check(file, max_version) -> CompatVerdict`
+  (`level` none/ok/warning, `message`, `source`, `series_min`, `series_max`,
+  `log_line(name)`), ничего не пишет и не блокирует. Манифест: `read_manifest` —
+  `SeriesMin`/`SeriesMax` из `<RuntimeRequirements>` (минимум по `SeriesMin`, максимум по
+  `SeriesMax`); `series_year` понимает `2024`, `R2024`, `26`, `26000`. **Факт по машине
+  (16.12.2026):** 16 пакетов в `ProgramData\Autodesk\ApplicationPlugins`, значения — годы
+  (`2024`/`2024` у `Curlipse 3ds Max 2024`, `MAXtoA_2024`, `VRay3dsMax2024`,
+  `Retopology3dsMax2024`, `AdvancedModeling3dsMax2024`, `3dsmax-civilview-2024-1.2.0.0`).
+  Эвристика `.ms/.mse`: `maxVersion()` в сравнениях (`maxVersion() >= 26000` → внутренний 26
+  → 2024; `>=`/`>` — минимум, `<=`/`<`/`==`/`!=` — максимум) и упоминание года рядом со
+  словом «max» («3ds Max 2024»); в сообщении честно стоит «(эвристика)». Плагин без
+  манифеста (`.dll/.dlm/.dlu/.dlt/.flt`) — общее предупреждение «совместимость не заявлена».
+  Прочее (`.mcr/.mzp/.py`) — `level="none"`, без сообщений.
+  **UI (`main.pyw`, 1013 → 1100 стр.):** флажок «🔎 Проверять совместимость» (включён) →
+  `InstallWorker(check_compat=...)`; предупреждение → строка «Журнала»
+  (`⚠️ Совместимость <файл>: … установка продолжена`) и статус «Отчёта установки»
+  (`✅ Успешно ⚠️ …`); при снятом флажке проверка не идёт; установка и техпроверка не
+  менялись. `QUEUE_EXTENSIONS` (+ `.dlu/.dlt/.flt`) — фильтр `browse_files`, область
+  перетаскивания, справка.
+
+* **Drag-and-drop на окно Max (`maxdrop.py`, новый, 92 стр., без Qt) — 4 варианта аудита:**
+  1. *Эмуляция OLE drop-target чужого окна* (`RegisterDragDrop`/`IDropTarget::Drop` в процессе
+     Max) — недокументированный вызов COM-объекта чужого процесса, нужен живой Max и
+     маршалинг; ошибка вешает/роняет Max. **Отказ.**
+  2. *Синтетическое перетаскивание курсором* (`SendInput` из Проводника) — зависит от DPI,
+     раскладки окон и таймингов, забирает мышь у пользователя. **Отказ.**
+  3. *Ассоциации Windows* (проверено в реестре 16.12.2026): `.ms` → `3dsms` (единственная
+     команда `Edit → notepad.exe`), `.mcr` → `3dsmcr` (то же), `.mzp` → `3dsmzp` (класс без
+     команд), `.mse` → `NoOpen`, `.flt` → `Adobe.Illustrator.Filter` (чужая программа!);
+     COM-объект `Max.Application` в HKCR не зарегистрирован → `os.startfile` в Max ничего не
+     запускает. **Отказ.**
+  4. *Подготовить и подсказать* — **выбранный минимум:** `prepare_drop_folder` копирует
+     `.ms/.mcr/.mzp` из очереди в `%LOCALAPPDATA%\AutoDeploy\DropToMax`, кнопка
+     «📂 Подготовить перетаскивание в Max» открывает папку в Проводнике, пользователь
+     перетаскивает файл в окно Max сам. В логах и справке прямо сказано, что перетаскивание
+     не эмулируется. `DROP_EXTS = (".ms", ".mcr", ".mzp")`.
+* **Менеджер скриптов Max — не автоматизируется, не реализовано (обоснование):**
+  `ScriptPackager` (упаковка `.mzp`) и диалог «Scripting → Run Script…» — часть UI 3ds Max,
+  доступны только в живой сессии с окном; `fileIn` — функция MAXScript, исполняется внутри
+  Max; COM-объекта (`Max.Application`) на машине нет (проверено в HKCR), CLI-режим
+  `3dsmaxbatch.exe` — задача §12 и в §9 запрещён. То, что делает менеджер (распаковка `.mzp`
+  в пользовательские папки, запуск скрипта при старте), программа уже делает сама:
+  `MzpInstaller` + `.mcr`-обёртка + Startup-лаунчер (`_AutoDeploy_*`) — без Max и
+  детерминированно. Эмулировать UI Max «вслепую» — риск зависания и непредсказуемость;
+  подзадача закрыта с этим обоснованием, код не добавлен.
+* **Проверено (§9):** headless `test\_check9.py` — **72/72** (`compat`: `series_year`,
+  `find_manifest`/`read_manifest`, вердикты манифеста/эвристики/плагина без манифеста,
+  `log_line`; `DluInstaller`: `.dlu/.dlt/.flt` → `plugins`, пакет → `ApplicationPlugins`,
+  порядок корней, пропуск недоступной папки, отказ без `plugins`; реестр `plugin`/`package`,
+  `verify_install`, `uninstall` плагина и пакета, повторный `uninstall`; `maxdrop`:
+  копирование, пропуски, логи); smoke UI offscreen `test\_smoke9.py` — **23/23** (флажок,
+  кнопка, текст области перетаскивания, `✅ Успешно ⚠️` в отчёте, «О программе»/«Справка»,
+  `InstallWorker` с `check_compat=True/False`, `APP_VERSION = 1.0`). Плюс ручная проверка
+  чтения реальных манифестов машины (`MAXtoA_2024`, `VRay3dsMax2024`, `Curlipse 3ds Max 2024`).
+* **Не сделано / осталось:** прочие расширения плагинов `.dlo/.dlr/.dle/.dla/.gup`
+  (реальные пакеты MAXtoA/CivilView/VRay) — там по-прежнему `UnknownInstaller`, заведена
+  `B28`; эвристика `.ms/.mse` — только `maxVersion()` и упоминание года (без справочника
+  функций); скриншоты новых кнопок не делались (правило `screenshots\` — по README).

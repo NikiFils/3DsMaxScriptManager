@@ -147,3 +147,61 @@
   запись (инвентаризация 15.12.2026) дословно перенесена в новый `changelog_arch.md`.
 
 > Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §8).
+
+## 16.12.2026 — §7: контракт `Installer`, перенос обработчиков, B22 и B24
+
+* Создан `installers.py` (473 стр., ядро без Qt): `Target`, `Report`, базовый `Installer`
+  (`can_handle(file) -> float`, `install(file, target) -> Report`), обработчики
+  `MsInstaller`, `PyInstallerFile`, `McrInstaller`, `MzpInstaller`, `PluginInstaller`,
+  `UnknownInstaller`; реестр `HANDLERS`, выбор `max(confidence)` с порогом 0.5
+  (`installer_for`), fallback-цепочка `install_file` (кандидаты ≥ 0.3, каждый один раз —
+  в текущем наборе no-op, задел §8). `can_handle` = расширение (0.8) + содержимое
+  (`macroScript`, `pymxs`, zip-листинг, `MZ`), лимит 1.0.
+* `main.pyw` (1044 → 941 стр., 50 149 → 44 411 Б): `InstallWorker.run` только собирает
+  файлы → `install_file` → `Report` → строки «Отчёта установки»/«Журнала»; `registry.json`
+  по-прежнему пишет воркер (тип/путь — из `Report`). `_handle_mzp` — тонкая обёртка над
+  `MzpInstaller` с реальным результатом (мёртвая ветка «Ошибка распаковки MZP» убрана),
+  `_create_macro` и `shutil/zipfile/tempfile` из `main.pyw` удалены.
+* Поведение `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` сохранено (папки, типы в отчёте,
+  `registry.json`, Startup-лаунчер, уведомление Max).
+* B22: zip-slip — проверка путей (`resolve()` + `parents`) до `extractall`, архив с
+  выходом за целевую папку отклоняется; файлы корня `.mzp` без `install.ms`/`setup.ms` →
+  `scripts` (было — корень Max); путь Startup — `scripts\Startup`.
+* B24: `.mcr`-обёртка только у `MsInstaller` (`.ms/.mse`); `.py` — копия в `scripts` без
+  обёртки (+строка в «Журнал»); `.dlu/.dlt/.flt` → `UnknownInstaller` (отказ, ничего не
+  пишется); перезапись `.mcr` (обёртки и принесённого макроса) — предупреждение в «Журнал».
+* Память: `requirements-audit.md` §5.8, `backlog.md` (B22/B24 → готово и в
+  `backlog_arch.md`, B15 — частично, открыта до §8), `changelog_arch.md` — +§3,
+  `project-map.md` — `installers.py`, размеры, §7.
+* Проверено: `ast.parse` OK (`main.pyw` 941 стр., `installers.py` 473 стр.); headless
+  `test\_check7.py` (offscreen, `py -3 -B`, временный, удалён) — **110/110**; smoke окна
+  offscreen — 3 версии Max, заголовок, about/help, `APP_VERSION` = `1.0`.
+* Git: коммит §7; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+## 16.12.2026 — §6: детект всех версий 3ds Max, «Закрыть», единый термин «скрипты», аудит `main.pyw`
+
+* Детект (`MaxDetector`, `main.pyw` 994 → 1044 стр.): путь из реестра берётся и значениями
+  `Location`/`Installdir` прямо в ключе версии (у `26.0` нет подключа `Setup`); внутренний
+  номер → год (`_to_year`: 16.0→2014, 24.0→2022, 26.0→2024); в Uninstall, если
+  `InstallLocation` без `3dsmax.exe` (AdODIS пишет `C:\Program Files\Autodesk`), пробуется
+  `<InstallLocation>\3ds Max <год>`; папка пользователя — `<год> - 64bit` (с `3dsmax.ini`),
+  иначе `<год>` (`_user_locale_dir`); локаль — только `^[A-Z]{3}$` (отсекает «ENU — копия»),
+  приоритет `ENU`. Итог: программа видит **3ds Max 2014, 2022, 2024** (все ENU) вместо одного 2014.
+* Расхождение `2014` vs `24.0`: год из `DisplayName` Uninstall против внутреннего номера
+  ключа реестра (`24.0` = 3ds Max 2022).
+* `InfoDialog`: подпись кнопки `Close` → «Закрыть» (оба окна).
+* B14 (единый термин «скрипты»): метка «📦 Установленные скрипты», about/help («скриптов и
+  плагинов» убрано, в справку добавлено определение термина), подтверждение удаления,
+  уведомление Max («скрипт/скрипты»). Логика установки не менялась, `APP_VERSION` = `1.0`.
+* Аудит `main.pyw`: `requirements-audit.md` §5 — карта кода, ключи реестра и пути, расширения,
+  ошибки, баги B22–B26, эскиз контракта `Installer` (без реализации).
+* Память: `backlog.md` — B12 и B14 закрыты, B16 уточнён, заведены B22–B26; закрытые строки
+  (B03, B07, B10, B12, B13, B14, B21) дословно → `backlog_arch.md`. `changelog_arch.md` — +§1.
+  `project-map.md` — детект, размер `main.pyw`, §6.
+* Проверено: `ast.parse` OK (1044 стр.); headless `test\_check6.py` (offscreen, `py -3 -B`,
+  временный, удалён) — **32/32**: `_to_year` (5), детект 3 версий с путями и папками,
+  комбобокс `3ds Max 2024 (ENU) / 2022 (ENU) / 2014 (ENU)`, кнопка «Закрыть» в обоих окнах,
+  тексты B14.
+* Git: коммит §6; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+> Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §9).

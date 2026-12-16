@@ -1,109 +1,105 @@
-# Отчёт по задаче §8 — полное удаление, реестр, скан установленного (B17), техпроверка
+# Отчёт — §9: `.dlu/.dlt/.flt` и пакеты, совместимость, drag-and-drop (B15 закрыта)
 
-**Scope Warning: изменено/создано > 5 файлов** — `installers.py`, `registry_store.py` (новый),
-`inventory.py` (новый), `main.pyw`, `memory-bank\*` (8), `_exchange\report.md`, коммит §8.
+> **Scope Warning:** изменено/создано > 5 файлов: `compat.py` (новый), `maxdrop.py` (новый),
+> `installers.py`, `main.pyw`, `memory-bank/` (6 файлов), `_exchange/report.md`.
 
 ## 0. Pre-flight
 
-| Проверка | Результат |
-|---|---|
-| `installers.py` до правок | 473 стр., 21 857 Б: `Installer` (`can_handle`/`install`), 5 обработчиков + `UnknownInstaller`, `install_file` |
-| `main.pyw` до правок | 941 стр., 45 351 Б; реестр 117–151, воркер 424–495, таблица 704–721/768–778, `delete_selected` 780–808 |
-| лимиты памяти | backlog 6 044 Б, changelog 11 454 Б, project-map 11 936 Б (лимит 12 288) |
-| машина (факт) | user: `2014`, `2014 - 64bit`, `2022 - 64bit`, `2024`, `2024 - 64bit` (+ легаси `2014\ENU`, `2024\ENU`); sys: `3ds Max 2014/2022/2024`; пакеты: ProgramData (16), `%APPDATA%` (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` — нет |
-| `registry.json` (реальный) | 15 записей старого формата; «мусорные»: `Carve2.png`, `sculptTool_v1.0.mzp___2024` (путь = **корень Max**), `…___ручная` (`D:/ИИ/…`) |
-| git | HEAD `c3a4305` (§7); ` M _exchange/task.md` (правка Заказчика); `py -3` не админ |
+Трассировка: `installers.py:661` `HANDLERS` → место нового обработчика; `installers.py:145`
+`allowed_uninstall_roots` (ApplicationPlugins уже разрешены) → `uninstall` пакета без правок
+защиты; `installers.py:711` `_uninstall_handler_for` → ветка `package`; `installers.py:743`
+`verify_install` → проверка манифеста пакета; `main.pyw:457` `ext`/`install_file` в
+`InstallWorker.run` → точка вызова `compat.check`; `main.pyw:769` `add_report_row` → статус
+«✅ Успешно ⚠️ …»; `main.pyw:756` `dropEvent`, `main.pyw:746` `browse_files`, `main.pyw:647`
+область перетаскивания → `QUEUE_EXTENSIONS`; `main.pyw:539` `help_text` → разделы §9.
+Конфликты: `import compat` в `installers.py` — только односторонняя связь (compat без
+зависимостей от проекта), цикла нет. `registry_type="package"` не конфликтует с
+`inventory.KIND_LABELS["package"]` («пакет»). Факты по машине (только чтение): 16 манифестов
+в `ProgramData\Autodesk\ApplicationPlugins` — `SeriesMin/SeriesMax` = годы (`2024`);
+ассоциации `.ms`/`.mcr` → только `Edit` (notepad), `.mzp` → `3dsmzp` без команды, `.mse` →
+`NoOpen`, `.flt` → Adobe; COM `Max.Application` в HKCR нет.
 
-**Трассировка:** реестр пишут `main.pyw:129` и воркер `main.pyw:475`; удаление — только
-`delete_selected` (стирал лишь запись реестра); `Report.dest` у `MzpInstaller` не содержал
-Startup-лаунчер (`installers.py:384`) → `uninstall` бы его не нашёл.
-
-**Конфликты/решения:** `add_to_registry` — `paths=result.dest`, старые записи — через
-`normalize_entry`; удаление только внутри стандартных папок Max, корень Max (`3dsmax.exe`) и
-чужие пути — никогда; неизвестный тип (`Carve2.png`, `mzp-archive`) → отказ, UI снимает
-только запись реестра; скан — верхний уровень папок, без стоковых `Macro_*.mcr` и
-`.ini/.log/.txt`, пакеты — один раз.
-
-**Варианты:** **A (выбран)** — `registry_store.py` + `inventory.py` (без Qt) + `uninstall` /
-`verify_install` в `installers.py`, `main.pyw` только связывает → headless-тесты без PySide6
-и без прав админа; **B** — всё в `installers.py` (800+ стр.); **C** — всё в `main.pyw`
-(тесты требуют PySide6 и обхода `run_as_admin`).
+Варианты drag-and-drop: (1) эмуляция OLE drop-target Max — недокументированно, роняет Max;
+(2) `SendInput`-перетаскивание курсором — ломко; (3) ассоциации/`ShellExecute` — не работают
+(факты выше); (4) **выбран** — подготовка папки `DropToMax` + Проводник, перетаскивает
+пользователь. Менеджер скриптов: `ScriptPackager`/`fileIn`/`Run Script` — только в живой
+сессии Max, COM-объекта нет, `3dsmaxbatch.exe` запрещён (§12) → **не автоматизируется**,
+эквивалент уже есть (`MzpInstaller` + Startup-лаунчер), код не добавлялся.
 
 ## 1. Что изменено
 
-| Файл | Что именно |
-|---|---|
-| `installers.py` (473 → 790 стр.) | `InstallRecord:85`, `Installer.uninstall:121`, защиты `allowed_uninstall_roots:145` / `is_safe_uninstall_path:172` / `remove_install_path:187`; `uninstall` у всех 5 обработчиков (`Ms:312` + обёртка, `Py:372`, `Mcr:414`, `Plugin:454`, `Mzp:517` + лаунчеры) и отказ у `Unknown:646`; `HANDLERS:661`; `uninstall_file:730`, `uninstall_record:735`, `verify_install:743` |
-| `registry_store.py` (новый, 174 стр.) | `load:45`, `save:55` (tmp + `os.replace`), `normalize_entry:79`, `entry_paths:101`, `registry_paths:106`, `add:120` (`paths`, `origin`), `remove:141`, `is_installed:151`, `remove_keys_for_paths:156`, `has_entry:171` |
-| `inventory.py` (новый, 366 стр.) | `KIND_LABELS:35`, `Component:66`, `RemovalResult:79`, `target_locations:137`, `_collect:159`, `package_roots:189`, `scan_packages:209`, `scan_target:238`, `scan_installed:248`, `find_by_name:287`, `remove_foreign:323` |
-| `main.pyw` (941 → 1013 стр.) | импорты 69–80; реестр через `registry_store` 124–139; воркер: `paths=dest` + `verify_install` 466–478; справка 553–559, 568–569; таблица 6 колонок 725–728; `_install_targets:778`, `refresh_installed_table:782`, `delete_selected:811`; лишний `import json` убран |
-| `memory-bank\*` | `requirements-audit.md` §5.9; `backlog.md` (B17 → `backlog_arch.md`, B23 частично, B15 до §9); `backlog_frozen.md` (+B27 «`.py` в 3ds Max»); `changelog.md` §8 (§4, §5 → `changelog_arch.md`); `project-map.md` (§6, §7, история §4 → `project-map_arch.md`) |
+* `compat.py` (новый, 284 стр., без Qt): `find_manifest`/`read_manifest` (`PackageContents.xml`,
+  `SeriesMin`/`SeriesMax`, `series_year` понимает `2024`/`R2024`/`26`/`26000`), `script_hint`
+  (эвристика `.ms/.mse`: `maxVersion()` и упоминание года), `check(file, version) ->
+  CompatVerdict` (`level`/`message`/`source`/`series_min`/`series_max`/`log_line`).
+* `installers.py` (790 → 936 стр.): `DluInstaller` (`installers.py:511`) — `.dlu/.dlt/.flt`:
+  есть `PackageContents.xml` → пакет целиком в `ApplicationPlugins` (`package_install_roots:467`,
+  `choose_package_root:501`; порядок ProgramData → Program Files → `%APPDATA%`), иначе
+  `plugins`; `DLU` в `HANDLERS` (`:798`); `_uninstall_handler_for` — `package`/`.dlu/.dlt/.flt`
+  (`:848`); `verify_install` — `PackageContents.xml` в папке пакета (`:926`).
+* `maxdrop.py` (новый, 92 стр., без Qt): аудит 4 вариантов в докстринге + `prepare_drop_folder`
+  (копия `.ms/.mcr/.mzp` в `%LOCALAPPDATA%\AutoDeploy\DropToMax`), `DropPrep`.
+* `main.pyw` (1013 → 1100 стр.): `QUEUE_EXTENSIONS` (`:88`); `InstallWorker(check_compat=...)`
+  + `compat.check` → «Журнал»/статус (`:472`); `add_report_row` — `✅ Успешно ⚠️ …` (`:821`);
+  флажок «🔎 Проверять совместимость» и кнопка «📂 Подготовить перетаскивание в Max» (`:726`);
+  `prepare_drop_to_max` (`:977`); справка — совместимость, новые типы, перетаскивание (`:562`).
+* Память: `requirements-audit.md` §5.10; `backlog.md` (B15 → `backlog_arch.md`, заведена B28);
+  `changelog.md` §9 (+ `changelog_arch.md` — §7, §6 дословно); `project-map.md` (+ `_arch`).
 
 ## 2. Почему так
 
-* `uninstall(record, targets)` принимает `InstallRecord`: старые записи знают только `path`
-  (у `sculptTool_v1.0.mzp___2024` это **корень Max**), поэтому удаление — только внутри
-  стандартных папок Max и никогда сам корень (`3dsmax.exe`).
-* `registry_store.py` отдельным модулем: атомарность и старый формат тестируются headless;
-  `main.pyw` только делегирует. Ключи `имя|версия` и поля `type/path/version/date` сохранены.
-* Скан — верхний уровень папок (иначе 5 000+ файлов: `civilview` 5 310, V-Ray 781); стоковые
-  `Macro_*.mcr`, `__pycache__`, `.ini/.log/.txt/.png` отфильтрованы; легаси `<год>\<язык>`
-  учтены (2014\ENU, 2024\ENU); пакеты `ApplicationPlugins` — один раз, версия из года в имени.
-* «Чужое»: `find_by_name` ищет одноимённые файлы, `<stem>.mcr` и `_AutoDeploy_*`; всё
-  найденное/удалённое — в «Журнал»; устаревшие записи реестра снимаются.
-* Техпроверка встроена в воркер: при провале — «Ошибка: проверка не пройдена: причина»,
-  успех не засчитывается. Неизвестный тип → отказ `UnknownInstaller`, UI снимает запись.
+Совместимость вынесена в отдельный модуль: установку существующих типов (`.ms/.mse/.py/.mcr/
+.mzp/.dll/.dlm`) не трогали — `install_file`/`uninstall` не менялись, предупреждение лишь
+пишется в журнал и статус. Пакет ставится копией всей папки (как его ставит Max), реестр
+получает `type=package` и путь-папку — `uninstall` работает существующей защитой
+(`ApplicationPlugins` уже в `allowed_uninstall_roots`). `compat` не импортирует проект —
+`installers` импортирует `compat`, цикла нет.
 
 ## 3. Как проверено
 
-* `ast.parse` OK: `main.pyw` 1013 стр. / 51 954 Б, `installers.py` 790 стр. / 38 428 Б,
-  `registry_store.py` 174 стр., `inventory.py` 366 стр.; `app_meta.py` не менялся,
-  `APP_VERSION` = `1.0`.
-* Headless `test\_check8.py` (`py -3 -B`, удалён) — **130/130**: реестр (старый формат +
-  реальный файл, 15 записей; `path → paths`, `origin`; tmp + `os.replace`; старые записи целы);
-  install → `verify_install` → `uninstall` для `.ms` (скрипт + обёртка), `.py`, `.mcr`, `.dll`,
-  `.mzp` (4 пути, Startup вычищен); старые записи без `paths`; путь = корень Max и путь вне
-  стандартных папок не удалены; неизвестный тип → отказ; диспетчер по 5 типам; техпроверка
-  ловит отсутствие файла/обёртки/записи, пустой файл, размер; скан (фильтры, стоковые
-  `Macro_*`, легаси, `_AutoDeploy_*` → own, пакеты); удаление «чужого» (по имени, чистка
-  реестра, rmtree, пакет целиком, защиты).
-* Smoke UI offscreen `test\_smoke8.py` (удалён) — **28/28**: таблица 6 колонок («Источник»),
-  скан на машине — **359 строк: 15 своих + 344 «вне программы»** (макросы 238, плагины 45 + 7
-  папок, скрипты 1 + 32 папки, Startup 3 + 1 папка, пакеты 17; 2014 — 63, 2022 — 96, 2024 —
-  176, без версии — 9); справка; `delete_selected` при «Max запущен» — блокировка (файлы
-  целы), при «закрыт» — удалены чужой `.ms`, обёртка, своя запись; `InstallWorker.run` —
-  2 успеха, `paths` в реестре; при подмене `verify_install` — «ошибка: проверка не пройдена».
-* Факт на машине: пакеты — `ProgramData\Autodesk\ApplicationPlugins` (16: `MAXtoA_2024`,
-  `VRay3dsMax2024`, `Curlipse 3ds Max 2014…2024`), `%APPDATA%\...\ApplicationPlugins`
-  (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` — нет. Реальные файлы не
-  изменялись; временные файлы и `_tmp8_*` удалены.
-* Лимиты памяти: backlog 6 297 Б, changelog 11 474 Б, project-map 12 068 Б. `test\` — только
-  `_скрипты на тест\`; `old\` не тронут; `git status --short` чистый, коммит §8 (14 файлов).
+* Headless `test\_check9.py` (`py -3 -B`, временный, удалён) — **72/72**: `series_year`,
+  `find_manifest`/`read_manifest`, вердикты манифеста (2022–2024 на 2024 — ok, на 2014 —
+  предупреждение), эвристика `maxVersion() >= 26000`, упоминание года, плагин без манифеста,
+  `.dlu/.dlt/.flt` → `plugins`, пакет → `ProgramData\...\ApplicationPlugins\DemoPack`,
+  порядок корней, пропуск недоступной папки, отказ без `plugins`, реестр `plugin`/`package`,
+  `verify_install` (в т.ч. пропавший манифест), `uninstall` плагина и пакета, повторный
+  `uninstall`, `maxdrop`.
+* Smoke UI offscreen `test\_smoke9.py` (`run_as_admin()` вырезан, пути/реестр — temp) —
+  **23/23**: флажок, кнопка, текст области перетаскивания, `✅ Успешно ⚠️`, «О программе»/
+  «Справка» (версии совпадают, `APP_VERSION = 1.0`), `InstallWorker` с `check_compat=True/False`.
+* Руками (только чтение): реальные манифесты машины — `MAXtoA_2024`, `VRay3dsMax2024`,
+  `Curlipse 3ds Max 2024` → `SeriesMin/SeriesMax = 2024`; реальный `ArnoldMaterial.dlt`
+  определяется как пакет с предупреждением на 2022. Чек-лист интерфейса: оба окна
+  собираются из `app_meta`, литералов версии нет, `git diff` по `APP_VERSION` пуст.
+* Временные файлы (`_tmp_*.py`, `_tmp_out.txt`, тесты) удалены; `old\`, `test\`, `OUT\`,
+  `GitHub\`, `screenshots\` не менялись.
 
 ## 4. Ручная проверка
 
-1. `py -3 main.pyw` → в «Установленные скрипты» 6 колонок: сверху 15 записей реестра
-   («установлено программой»), ниже — скан с пометкой «вне программы (вручную)».
-2. Выбрать строку «вне программы» → «❌ Удалить выбранное»: предупреждение «вычищено может
-   быть не всё…» → подтвердить → «Журнал»: «🔎 найдено путей…», «🗑 Удалено…».
-   (На реальном Max не запускалось — только temp-цели.)
-3. Перетащить `.ms` при закрытом Max → «✅ Успешно»; затем «Удалить выбранное» → в `scripts` и
-   `usermacros` файлов нет, строки в таблице нет; «🔄 Обновить» пересканирует.
+1. `py -3 main.pyw` → в очереди видны `.dlu/.dlt/.flt` (фильтр и перетаскивание).
+2. Флажок «🔎 Проверять совместимость» вкл.; бросить `.dlu` без манифеста и пакет с
+   `PackageContents.xml` → в «Журнале» `⚠️ Совместимость…`, в отчёте `✅ Успешно ⚠️ …`,
+   файл всё равно установлен (плагин — в `plugins`, пакет — в `ApplicationPlugins`).
+3. Снять флажок → предупреждений нет, установка та же.
+4. «📂 Подготовить перетаскивание в Max» → открывается `%LOCALAPPDATA%\AutoDeploy\DropToMax`
+   с копиями `.ms/.mcr/.mzp`; перетащить файл в окно Max вручную.
+5. `F1` → «Справка» с разделами про совместимость, `.dlu/.dlt/.flt`, перетаскивание.
 
 ## 5. Не делалось / осталось
 
-* `.dlu/.dlt/.flt`, drag-and-drop на окно Max, менеджер скриптов — §9 (B15 ждёт §9).
-* `.py` запускается в Max как раньше (копия в `scripts`): заведена отложенная `B27`
-  в `backlog_frozen.md` (Python-хост/`pymxs`/меню).
-* B23 частично: атомарность реестра есть; защита от второго экземпляра и логи — в бэклоге.
-* Живой запуск под UAC на реальном Max не выполнялся (Max был запущен; UI-удаление проверено
-  smoke-тестом с подменой `is_max_running`).
-* Скан не углубляется внутрь папок-компонентов и не смотрит прочие локали, кроме выбранной
-  (`ENU`) и легаси-папки — сознательно. `APP_VERSION` не менялся (`1.0`).
+* Прочие расширения плагинов `.dlo/.dlr/.dle/.dla/.gup` (реальные пакеты MAXtoA/CivilView/
+  VRay) по-прежнему `UnknownInstaller` — заведена **B28**.
+* Эвристика `.ms/.mse` — только `maxVersion()` и упоминание года (без справочника функций).
+* Эмуляция drag-and-drop и автоматизация менеджера скриптов — сознательно не делались
+  (обоснование в `requirements-audit.md` §5.10).
+* Скриншоты новых элементов окна — не делались (правило `screenshots\`).
+* `APP_VERSION` не менялся (`1.0`); рекомендация: `APP_VERSION 1.0 → 1.1` (новые типы,
+  совместимость, перетаскивание) — правку делает Заказчик.
+* Живая установка на реальный 3ds Max не выполнялась (по ограничению задачи).
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: installers.py, registry_store.py (новый), inventory.py (новый), main.pyw, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/backlog_frozen.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md (+ _exchange/task.md — правка Заказчика, в коммите §8)
-VALIDATION: ast.parse OK; headless test\_check8.py 130/130; smoke UI offscreen test\_smoke8.py 28/28 (скан 359 строк, блокировка при Max, delete_selected, InstallWorker + verify_install); лимиты памяти соблюдены; test\ и old\ не изменены, временные файлы удалены; git status чистый, коммит §8
-NEXT_ACTION: Проверить живьём: `py -3 main.pyw` → «Установленные скрипты» (своё / «вне программы»), удалить одну чужую строку при закрытом Max
+CHANGED_FILES: compat.py (new), maxdrop.py (new), installers.py, main.pyw, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
+VALIDATION: test\_check9.py 72/72; test\_smoke9.py 23/23 (offscreen); реальные манифесты машины читаются; B15 закрыта; временные файлы удалены; git status чистый
+NEXT_ACTION: проверьте вручную по §4 (флажок совместимости, пакет .dlu, кнопка перетаскивания) и при необходимости обновите APP_VERSION (рекомендация: 1.0 → 1.1)
 ---END---

@@ -7,6 +7,10 @@
 у лучшего кандидата — fallback-цепочка по остальным кандидатам с
 `confidence >= 0.3` (каждый пробуется не больше раза).
 
+§9 (B15): `DluInstaller` — `.dlu/.dlt/.flt`: если рядом есть `PackageContents.xml`,
+пакет ставится целиком в `ApplicationPlugins` (ProgramData → Program Files → %APPDATA%
+по доступности), иначе — в `plugins` выбранной версии Max.
+
 §8: `InstallRecord` (запись реестра в едином виде), `uninstall_file`/`uninstall_record`
 (удаление «своего»: файлы, `.mcr`-обёртка, Startup-лаунчеры) и `verify_install`
 (техническая проверка после установки без 3ds Max). Удаление — только внутри
@@ -26,6 +30,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import registry_store
+# §9: манифест пакета (`PackageContents.xml`) — общий разбор с анализом совместимости
+import compat
 
 # Порог выбора обработчика и порог допуска к повторной попытке (fallback)
 CONFIDENCE_THRESHOLD = 0.5
@@ -456,6 +462,135 @@ class PluginInstaller(Installer):
         return super().uninstall(record, targets)
 
 
+# --- ПЛАГИНЫ .dlu/.dlt/.flt и пакеты ApplicationPlugins (§9, B15) ---
+
+def package_install_roots(target: Optional[Target] = None) -> List[Tuple[Path, str]]:
+    """Куда можно поставить пакет `ApplicationPlugins` — в порядке предпочтения.
+
+    `%PROGRAMDATA%\\Autodesk\\ApplicationPlugins` → `Program Files\\Autodesk\\ApplicationPlugins`
+    (рядом с выбранной версией Max) → `%APPDATA%\\Autodesk\\ApplicationPlugins`.
+    Наличие пути не проверяется — доступность для записи смотрит `choose_package_root`.
+    """
+    candidates: List[Tuple[Path, str]] = []
+    program_data = os.environ.get("PROGRAMDATA")
+    if program_data:
+        candidates.append((Path(program_data) / "Autodesk" / "ApplicationPlugins", "ProgramData"))
+    if target is not None and target.root:
+        candidates.append((Path(target.root).parent / "ApplicationPlugins", "Program Files"))
+    app_data = os.environ.get("APPDATA")
+    if app_data:
+        candidates.append((Path(app_data) / "Autodesk" / "ApplicationPlugins", "%APPDATA%"))
+    unique: Dict[str, Tuple[Path, str]] = {}
+    for folder, label in candidates:
+        unique.setdefault(_norm_path(folder), (Path(folder), label))
+    return list(unique.values())
+
+
+def _is_writable_dir(folder: Path) -> bool:
+    """Можно ли писать в папку: создать её, записать пробный файл и сразу удалить."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f".autodeploy_probe_{os.getpid()}.tmp"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def choose_package_root(target: Optional[Target] = None,
+                        roots: Optional[Sequence[Tuple[Path, str]]] = None
+                        ) -> Tuple[Optional[Path], str]:
+    """Первая доступная для записи папка ApplicationPlugins: `(путь, подпись)` или `(None, "")`."""
+    for folder, label in (roots if roots is not None else package_install_roots(target)):
+        if _is_writable_dir(Path(folder)):
+            return Path(folder), label
+    return None, ""
+
+
+class DluInstaller(Installer):
+    """`.dlu`, `.dlt`, `.flt` из 3ds Max: пакет с `PackageContents.xml` → `ApplicationPlugins`,
+    иначе — `plugins` выбранной версии Max (§9, B15).
+
+    Пакет определяется по `PackageContents.xml` в папке файла или выше (до 3 уровней:
+    `…\\<Пакет>\\Contents\\plugins\\x.dlu` → `…\\<Пакет>\\PackageContents.xml`).
+    Копируется вся папка пакета в `ApplicationPlugins\\<имя пакета>`.
+    """
+    name = "DluInstaller"
+    kind = "PLUGIN"
+    EXTENSIONS = (".dlu", ".dlt", ".flt")
+
+    def can_handle(self, file: Path) -> float:
+        if file.suffix.lower() not in self.EXTENSIONS:
+            return 0.0
+        score = 0.8
+        try:
+            with open(file, "rb") as f:
+                if f.read(2) == b"MZ":
+                    score += 0.1
+        except OSError:
+            pass
+        if compat.find_manifest(file) is not None:
+            score += 0.1
+        return min(score, 1.0)
+
+    def install(self, file: Path, target: Target) -> Report:
+        logs: List[str] = []
+        manifest_path = compat.find_manifest(file)
+        if manifest_path is not None:
+            return self._install_package(file, manifest_path, target, logs)
+        return self._install_plugin(file, target, logs)
+
+    def _install_plugin(self, file: Path, target: Target, logs: List[str]) -> Report:
+        """Одиночный плагин → `plugins` выбранной версии Max."""
+        dest_dir = target.plugins
+        if dest_dir is None:
+            return Report(source=file, handler=self.name, kind=self.kind, ok=False,
+                          message="Не найдена папка plugins для выбранной версии")
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = dest_dir / file.name
+            shutil.copy2(file, dest)
+            logs.append(f"✅ {file.name} -> {dest_dir}")
+            return Report(source=file, handler=self.name, kind=self.kind, dest=[dest], ok=True,
+                          dest_dir=dest_dir, registry_type="plugin", registry_path=dest, logs=logs)
+        except Exception as e:
+            return Report(source=file, handler=self.name, kind=self.kind, ok=False,
+                          message=str(e), dest_dir=dest_dir, logs=logs)
+
+    def _install_package(self, file: Path, manifest_path: Path, target: Target,
+                         logs: List[str]) -> Report:
+        """Пакет целиком → `ApplicationPlugins\\<имя пакета>` (первая доступная папка)."""
+        package_root = Path(manifest_path).parent
+        root_dir, label = choose_package_root(target)
+        if root_dir is None:
+            return Report(source=file, handler=self.name, kind=self.kind, ok=False,
+                          message="Нет доступной для записи папки ApplicationPlugins "
+                                  "(ProgramData / Program Files / AppData)")
+        dest = root_dir / package_root.name
+        try:
+            if _norm_path(package_root) == _norm_path(dest):
+                logs.append(f"ℹ️ Пакет уже лежит в ApplicationPlugins: {dest}")
+            else:
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(package_root, dest, dirs_exist_ok=True)
+                logs.append(f"📦 Пакет скопирован в ApplicationPlugins ({label}): {dest}")
+        except Exception as e:
+            return Report(source=file, handler=self.name, kind=self.kind, ok=False,
+                          message=str(e), dest_dir=dest, logs=logs)
+        manifest = compat.read_manifest(manifest_path)
+        package_name = manifest.name if manifest and manifest.name else package_root.name
+        if manifest is not None and manifest.series_label != "не указан":
+            logs.append(f"ℹ️ Пакет «{package_name}» заявлен для 3ds Max {manifest.series_label}")
+        logs.append(f"✅ {package_name} -> {dest}")
+        return Report(source=file, handler=self.name, kind=self.kind, dest=[dest], ok=True,
+                      dest_dir=dest, registry_type="package", registry_path=dest, logs=logs)
+
+    def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
+        """Удалить плагин из `plugins` или папку пакета из `ApplicationPlugins` (с проверкой пути)."""
+        return super().uninstall(record, targets)
+
+
 # --- MZP ---
 
 def _safe_extract(zip_ref: zipfile.ZipFile, temp_dir: Path) -> None:
@@ -656,9 +791,11 @@ PY = PyInstallerFile()
 MCR = McrInstaller()
 MZP = MzpInstaller()
 PLUGIN = PluginInstaller()
+# §9: `.dlu/.dlt/.flt` — плагин в `plugins` или пакет в `ApplicationPlugins`
+DLU = DluInstaller()
 
 # Порядок = приоритет при равной уверенности
-HANDLERS: List[Installer] = [MS, PY, MCR, MZP, PLUGIN, UnknownInstaller()]
+HANDLERS: List[Installer] = [MS, PY, MCR, MZP, PLUGIN, DLU, UnknownInstaller()]
 
 # Отдельная ссылка — отказ по умолчанию
 UNKNOWN = HANDLERS[-1]
@@ -709,10 +846,12 @@ def install_file(file: Path, target: Target, handlers: Optional[Sequence[Install
 # --- УДАЛЕНИЕ (§8) ---
 
 def _uninstall_handler_for(record: InstallRecord) -> Installer:
-    """Обработчик удаления: по типу записи (`mzp`) или расширению первого пути."""
+    """Обработчик удаления: по типу записи (`mzp`, `package`) или расширению первого пути."""
     record_type = (record.type or "").lower()
     if "mzp" in record_type:
         return MZP
+    if "package" in record_type:          # §9: пакет ApplicationPlugins (путь — папка)
+        return DLU
     suffix = Path(record.paths[0]).suffix.lower() if record.paths else ""
     if not suffix and record.name:
         suffix = Path(record.name).suffix.lower()
@@ -724,6 +863,8 @@ def _uninstall_handler_for(record: InstallRecord) -> Installer:
         return MCR
     if suffix in PluginInstaller.EXTENSIONS:
         return PLUGIN
+    if suffix in DluInstaller.EXTENSIONS:  # §9: .dlu/.dlt/.flt
+        return DLU
     return UNKNOWN
 
 
@@ -782,6 +923,11 @@ def verify_install(report: Report, target: Target,
                 expected = name.replace("_AutoDeploy_Install_", "_AutoDeploy_Run_", 1)
                 if expected not in names:
                     problems.append(f"нет Startup-лаунчера: {expected}")
+    if report.registry_type == "package":       # §9: пакет обязан принести свой манифест
+        for raw_path in report.dest:
+            package_dir = Path(raw_path)
+            if package_dir.is_dir() and not (package_dir / compat.MANIFEST_NAME).is_file():
+                problems.append(f"нет {compat.MANIFEST_NAME} в пакете: {package_dir}")
     if registry_file is not None:
         present, _entry = registry_store.has_entry(Path(registry_file),
                                                    Path(report.source).name, target.version)

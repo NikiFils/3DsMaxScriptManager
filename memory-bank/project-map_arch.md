@@ -86,3 +86,35 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 §8: `uninstall(record, targets)` у всех обработчиков, `InstallRecord`, защита путей
 (`allowed_uninstall_roots`, `is_safe_uninstall_path`), `uninstall_file`/`uninstall_record`,
 `verify_install`; ядро без Qt.
+
+§9: `main.pyw` — `QUEUE_EXTENSIONS` (+ `.dlu/.dlt/.flt`), флажок «Проверять совместимость» →
+`InstallWorker(check_compat=...)`, `compat.check` → «Журнал» и статус «✅ Успешно ⚠️ …»,
+кнопка «📂 Подготовить перетаскивание в Max» (`prepare_drop_to_max`), справка (совместимость,
+новые типы, перетаскивание). `installers.py` — `DluInstaller`, `package_install_roots`,
+`choose_package_root`, `_is_writable_dir`, ветка `package` в `_uninstall_handler_for` и
+проверка `PackageContents.xml` в `verify_install`. Новые модули (без Qt): `compat.py` (284 стр.)
+и `maxdrop.py` (92 стр.).
+
+## §10 прежние пункты проверки (ужаты в живом файле; перенесено 16.12.2026, задача §9)
+
+* `py -3.14 main.pyw` — резерв (PySide6 6.11.2 + psutil 7.2.2), поведение то же.
+* `py -3 -m pip install -r requirements.txt` — зависимости основного интерпретатора.
+* §8: строки «вне программы (вручную)» — то, что стоит в Max помимо реестра;
+  `py -3 -c "import inventory, registry_store; print(len(inventory.scan_installed([])))"` —
+  модули скана и реестра импортируются без Qt.
+* §8: для «чужого» при удалении — предупреждение; результат — в «Журнале».
+
+## §5, §6, §7, §9 в редакции до §9 (ужаты в живом файле; перенесено 16.12.2026, задача §9)
+
+`old\` — архив, только чтение: состав — §5 этого файла (16 файлов, 1 115 502 Б). Не
+изменять/удалять/копировать без указания «взять из `old\`»; не чистится (B04–B06 — Заказчик).
+
+Контент `test\_скрипты на тест\` — 4 файла, только чтение: таблица файлов (размеры, SHA-256) —
+§6 этого файла; коротко: 4 файла (`.ms/.mcr/.mzp`), не изменяются и не перемещаются.
+
+Окна «О программе» и «Справка» (B11, `main.pyw`): `about_text()`/`help_text()`, `InfoDialog`,
+`build_about_dialog()`/`build_help_dialog()`, меню «Справка» (`F1`), тексты — `app_meta.py`.
+
+Не удалось прочитать / подозрительное: `README.md` в корне нет; `_exchange\task.md` — задача
+`§8` (только чтение); бинарные `.mzp` — только метаданные и хеши; наборы — вне проекта;
+16.12.2026 Max был запущен (UI-удаление проверено с подменой `is_max_running`).

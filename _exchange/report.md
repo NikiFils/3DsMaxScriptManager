@@ -1,97 +1,84 @@
-# Отчёт по задаче §4 — переезд на Python 3.15.2 (унификация окружения)
+# Отчёт по задаче §5 — Python 3.15.2 подтверждён, проект переключён на `py -3`
 
-**Scope Warning: изменено/создано > 5 файлов** — `requirements.txt`,
-`memory-bank/project-map.md`, `memory-bank/project-map_arch.md` (новый),
-`memory-bank/changelog.md`, `memory-bank/changelog_arch.md` (новый),
-`memory-bank/backlog.md`, `_exchange/report.md`, коммит §4. **`main.pyw` не менялся.**
+**Scope Warning: изменено/создано > 5 файлов** — `requirements.txt`, `memory-bank/project-map.md`,
+`memory-bank/changelog.md`, `memory-bank/changelog_arch.md`, `memory-bank/backlog.md`,
+`_exchange/report.md`, коммит §5 (+ временные тесты в `test\`, удалены). **`main.pyw` не менялся.**
 
 ## 0. Pre-flight
 
 | Проверка | Команда | Результат |
 |---|---|---|
-| интерпретаторы | `py -0p` | 3.15.2 — по умолчанию (`C:\Python315`), 3.14.6 — `…\Python314` |
-| модули 3.15.2 | `find_spec`, `pip show PySide6`, `pip list` | `psutil 7.2.2` — есть (импортируется); **`PySide6` — НЕТ** (`pip show` → not found; нет ни в `C:\Python315\Lib\site-packages`, ни в `%APPDATA%\Python\Python315\site-packages`) |
-| модули 3.14.6 | `find_spec` + импорт | `PySide6 6.11.2`, `psutil 7.2.2` — комплект полный |
-| PySide6 для 3.15 | `py -3 -m pip index versions PySide6` | доступны **6.12.1 / 6.12.0** (не ставились) |
-| `main.pyw` | `ast.parse` в 3.15.2 и 3.14.6 | OK; 994 стр., 46 905 Б, UTF-8/CRLF, SHA-256 `803c61c4b0d4…` — как в §3 |
-| `app_meta.py` | `ast.parse` | OK; 4 стр., 103 Б, SHA-256 `282661cbce20…` (`APP_VERSION` = `1.0`) |
+| интерпретаторы | `py -0p` | `py -3` → 3.15.2 (`C:\Python315`, по умолчанию); `py -3.14` → 3.14.6 |
+| модули 3.15.2 | `py -3 -c "import PySide6, psutil"`, `pip show` | **PySide6 6.12.1** + **psutil 7.2.2** (user site `…\Roaming\Python\Python315\site-packages`; PySide6 тянет Addons/Essentials/Pdf/WebEngine) |
+| модули 3.14.6 | `py -3.14 -c "import PySide6, psutil"` | PySide6 6.11.2 + psutil 7.2.2 (резерв) |
+| права сессии | `IsUserAnAdmin()` | `0` (не админ) → импорт `main.pyw` без подмены ушёл бы в UAC |
+| 3ds Max | `winreg HKLM\SOFTWARE\Autodesk\3dsMax` | установлен (24.0); комбобокс заполняется (`3ds Max 2014 (ENU)`) |
+| `main.pyw` | `git diff`, размер | не менялся: 994 стр., 46 905 Б, SHA-256 `803c61c4b0d4…` |
+| `git status` | `git status --short` | чисто, кроме `_exchange/task.md` (правка Заказчика — как в §4) |
+| лимиты до правок | размеры | changelog 10 360 Б (запись §5 вывела за 12 КБ — сначала архив) |
 
-**Расхождение с задачей:** Заказчик сообщил, что в 3.15 стоят PySide6 и psutil. Факт: `psutil`
-есть, **`PySide6` нет**. Пакеты не ставились (запрет Constraints) → GUI на 3.15 проверить нельзя.
-
-**Конфликты/риски:** `main.pyw` трогать нельзя без причины — не трогал; `old\`/`test\` — только
-чтение; `project-map.md` уже был 12 071 Б при лимите 12 КБ → по правилу сначала архив, потом
-сокращение; `changelog.md` 9 957 Б + запись §4 вышел за лимит → архив.
-
-**Варианты:** **A (выбран)** — ничего не устанавливать, зафиксировать факт, оставить рабочим 3.14,
-записать в память 3.15.2 как целевой + B21 в бэклог. **B** — поставить `PySide6 6.12.1` в 3.15 и
-повторить headless (запрещено Constraints, решение Заказчика, ~сотни МБ с Addons/WebEngine).
-**C** — переключить запуск на 3.15 «на бумаге» — отклонён: врала бы карта, программа не стартует.
+**Варианты:** **A (выбран)** — проверить 3.15.2 headless + smoke, переключить карту/шапку/бэклог,
+запись §5, коммит. **B** — оставить 3.14 основным — против решения Заказчика. **C** — живой запуск
+`py -3 main.pyw` — требует клика в UAC (сессия без прав админа), не воспроизводимо неинтерактивно.
 
 ## 1. Что изменено
 
 | Файл | Что именно |
 |---|---|
-| `requirements.txt:2-6` | шапка: основной `py -3`, резервный `py -3.14`, установка `py -3 -m pip install -r requirements.txt`, факт по модулям. Версии те же: `PySide6>=6.6`, `psutil>=5.9` |
-| `memory-bank/project-map.md` | §2: строка «Интерпретатор (§4)» — основной **Python 3.15.2 (`py -3`)**, резервный 3.14.6; «Команда запуска» — `py -3 main.pyw` (цель), факт: пока рабочий `py -3.14 main.pyw`; §3 — `project-map_arch.md`; §7 сокращён до указателя; §9 — факт по PySide6 в 3.15; §10 — шаги проверки (11 929 Б) |
-| `memory-bank/project-map_arch.md` | новый: дословно дерево `old\` (§5) и таблица окон (§7) — освободили ~1,8 КБ в карте |
-| `memory-bank/changelog.md` | запись `§4` сверху; самая старая запись перенесена в архив (10 360 Б) |
-| `memory-bank/changelog_arch.md` | новый: запись «15.12.2026 — инвентаризация проекта и создание карты» дословно |
-| `memory-bank/backlog.md` | заведена **B21** (поставить PySide6 в 3.15 + повторить headless, высокий, очередь); B12 уточнён («пока рабочий интерпретатор 3.14»); примечание про §4/реализацию требований (6 369 Б) |
+| `requirements.txt:4-6` | шапка: факт §5 — `py -3` (3.15.2) PySide6 6.12.1 + psutil 7.2.2, headless 18/18; `py -3.14` — резерв; установка `py -3 -m pip install -r requirements.txt`; версии требований те же |
+| `memory-bank/project-map.md` | §2 — интерпретатор/команда (`py -3 main.pyw`, §5), пометки «пока рабочий 3.14» убраны; §3, §4 — `§5`, коммиты §4/§5; §9 — факт 3.15 + offscreen-варнинг Qt; §10 — шаги; 11 259 Б |
+| `memory-bank/changelog.md` | запись `§5` сверху; запись `§2` (B11) дословно → архив → 10 041 Б |
+| `memory-bank/changelog_arch.md` | + запись B11 (дословно), пометка о переносе (2 621 → 5 122 Б) |
+| `memory-bank/backlog.md` | **B21 закрыта** (`§5`, готово), B12 уточнён: живой запуск `py -3 main.pyw` под UAC + скриншоты; 6 385 Б |
 | `_exchange/report.md` | этот отчёт |
 
 ## 2. Почему так
 
-Логику деплойера не трогал: `main.pyw` синтаксически и логически цел (SHA-256 не изменился), а
-на 3.15 он корректно отрабатывает штатную ветку §3 — «❌ Не найден модуль PySide6…» и выход без
-UAC. Причина не в коде, а в окружении: в 3.15.2 отсутствует PySide6, а ставить пакеты задача
-запрещает. Поэтому карта фиксирует решение Заказчика (3.15.2 — основной) и честный факт (пока
-рабочий запуск на 3.14.6), а переход вынесен в B21. Из памяти убраны объёмные/устаревшие
-разделы в архивы — иначе нарушались лимиты 12/8 КБ.
+Код деплойера не трогал: на 3.15.2 он проходит все проверки без изменений (`main.pyw` не менялся,
+SHA-256 `803c61c4b0d4…`). Причина прежнего сбоя была в окружении — теперь `PySide6 6.12.1`
+установлен Заказчиком, и ветка «Не найден модуль» не срабатывает. Карта и changelog держатся в
+лимитах: changelog после записи §5 стал 12 374 Б → по правилу сначала дословный перенос B11 в
+`changelog_arch.md`, затем сокращение живого файла. Живой запуск `py -3 main.pyw` из терминала
+невозможен без клика в UAC (сессия без прав админа), поэтому подготовлен smoke-прогон точки входа
+в offscreen-режиме; сам UAC-запуск остаётся на B12.
 
 ## 3. Как проверено
 
 | Проверка | Результат |
 |---|---|
-| `find_spec` / `pip show` / `pip list` в 3.15.2 | PySide6 — нет; psutil 7.2.2 — импортируется |
-| `import PySide6, psutil` в 3.14.6 | PySide6 6.11.2, psutil 7.2.2 |
-| `ast.parse` `main.pyw` + `app_meta.py` в 3.15.2 и 3.14.6 | OK (размеры/хеши как в §0) |
-| `py -3 -B main.pyw` | «❌ Не найден модуль PySide6.» + подсказка `"C:\Python315\python.exe" -m pip install PySide6`, выход без UAC |
-| headless `test\_env_check.py` (offscreen, `-B`) на **3.15.2** | **4/4**: ast обоих файлов, CRLF, набор функций окон; GUI-часть пропущена — нет PySide6 |
-| тот же тест на **3.14.6** | **18/18**: импорт `main.pyw`, `_module_present`, `about_text`/`help_text`, окна «О программе — 3ds Max Script Manager» и «Справка — …», заголовок «… (Администратор)», меню `['Справка', 'О программе']`, `F1`, привязка пунктов, комбобокс версий |
-| `git` | коммит §4; `old\`, `test\` в коммит не попали; `git status --short` пуст |
-| лимиты | backlog 6 369 Б (≤8 КБ), changelog 10 360 Б, project-map 11 929 Б (≤12 КБ) |
-| уборка | `test\_env_check.py` и `_trace.txt` удалены; `__pycache__` нет (запуск с `-B`) |
+| окружение 3.15.2 | `PySide6 6.12.1`, `psutil 7.2.2` импортируются (`pip show` — user site Python315) |
+| headless `test\_env_check5.py` (offscreen, `py -3 -B`, на 3.15.2) | **18/18 PASS**: Python 3.15.2; версии PySide6/psutil; импорт `main.pyw`; `_module_present` (PySide6 — да, psutil — да, отсутствующий — нет); `about_text` (название/версия/автор/код из `app_meta`); `help_text` (название, «справка», `F1`, версия); заголовки окон `О программе — 3ds Max Script Manager` / `Справка — 3ds Max Script Manager`; оба окна открываются и закрываются; заголовок главного окна `… (Администратор)`; меню `['Справка']` → пункты `['Справка', 'О программе']`; `F1`; привязка «Справка» → `show_help` и «О программе» → `show_about` (по 1 вызову); комбобокс версий (`QComboBox`, 1 элемент `3ds Max 2014 (ENU)`) |
+| smoke точки входа `test\_smoke5.py` (3.15.2, offscreen, 5 с) | процесс жив (окно открыто), в выводе нет «Не найден модуль», трейсбеков нет; только предупреждение Qt offscreen о шрифтах |
+| `main.pyw`, `APP_VERSION` | не менялись; версия `1.0` |
+| `test\` / `old\` | SHA-256 4 файлов = §6 (`33ea01a61f64`, `8c2997d41e6f`, `6e765f2db27a`, `d5a6f2f62b6b`); `old\` не тронут |
+| `git` | коммит §5; `old\`, `test\` в коммит не попали; `git status --short` пуст |
+| лимиты | backlog 6 385 Б (≤8 КБ), changelog 10 041 Б (≤12 КБ), project-map 11 259 Б (≤12 КБ) |
+| уборка | `test\_env_check5.py`, `test\_smoke5.py`, временные файлы в `%TEMP%` удалены; `__pycache__` нет (запуск с `-B`) |
 
-**Чек-лист интерфейса:** окна «О программе» и «Справка» собираются и закрываются (headless на
-3.14.6); литералов названия/версии в диалогах нет — тексты из `app_meta.py`; `APP_VERSION`
-не менялся (`1.0`); версия в «Справке» = версии в «О программе»; скриншоты — нет (B12, нужен
-живой запуск под UAC).
+**Чек-лист интерфейса:** «О программе» и «Справка» открываются/закрываются (headless, 3.15.2);
+литералов названия/версии в диалогах нет — данные из `app_meta.py`; `APP_VERSION` (`1.0`) не
+менялся; версия в «Справке» = версии в «О программе»; скриншоты — нет (B12, нужен живой запуск).
 
 ## 4. Ручная проверка
 
-1. `py -3.14 main.pyw` → UAC, окно «3ds Max Script Manager (Администратор)», меню «Справка» →
-   «Справка» (`F1`) и «О программе». (Пока это рабочий запуск.)
-2. `py -3 main.pyw` → сообщение «Не найден модуль PySide6…» и выход без UAC.
-3. `py -3 -m pip install PySide6` (по решению Заказчика) → `py -3 main.pyw` открывает окно.
-4. `git log --oneline` → initial commit (§3) + §4; `git status --short` → пусто.
+1. `py -3 main.pyw` → UAC, окно «3ds Max Script Manager (Администратор)»; меню «Справка» →
+   «Справка» (`F1`) и «О программе» (B12: снять скриншоты в `screenshots\`).
+2. `py -3.14 main.pyw` — резервный интерпретатор, поведение то же.
+3. `git log --oneline` → коммиты §3, §4, §5; `git status --short` → пусто.
 
 ## 5. Не делалось / осталось
 
-- **PySide6 в 3.15.2 не установлен** — запрет Constraints. Нужно решение Заказчика: поставить
-  `py -3 -m pip install PySide6` (6.12.1, тянет Addons/WebEngine) и повторить headless на 3.15
-  (B21), либо оставить рабочим 3.14 и отменить унификацию.
-- Headless-проверка GUI на 3.15 не выполнялась — невозможна без PySide6 (проверены ast и ветка
-  «нет модуля»); на 3.14 — 18/18.
-- Живой запуск под UAC и скриншоты окон — B12; требования B14–B20 — следующая задача.
+- Живой запуск `py -3 main.pyw` под UAC и скриншоты окон — **B12** (сессия без прав админа,
+  нужен клик в UAC); headless 18/18 и smoke точки входа пройдены.
+- B14–B20 (требования 1–7 из §3) — следующая задача; аудит в `requirements-audit.md`.
 - `APP_VERSION` — `1.0`, не менялся; рекомендаций по смене версии нет.
-- `old\`, `test\_скрипты на тест\`, `_exchange\task.md` не изменялись; `OUT\`, `GitHub\` не
-  наполнялись; `3dsmaxbatch.exe` не использовался.
+- `old\`, `test\`, `_exchange\task.md` не изменялись; `OUT\`, `GitHub\` не наполнялись;
+  `3dsmaxbatch.exe` не использовался. Побочный эффект smoke-запуска: приложение штатно
+  перезаписало свои логи в `%LOCALAPPDATA%\AutoDeploy` (`clear_logs()` при старте).
 
 ---RETURN---
-STATUS: needs_changes
-CHANGED_FILES: requirements.txt, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/backlog.md, _exchange/report.md, .git (коммит §4)
-VALIDATION: 3.15.2 — psutil 7.2.2 есть, PySide6 НЕТ (find_spec/pip show/site-packages), пакеты не ставились; 3.14.6 — PySide6 6.11.2 + psutil 7.2.2; ast.parse OK на обеих версиях, main.pyw не менялся (994 стр., 46 905 Б, sha256 803c61c4b0d4); headless test\_env_check.py: 3.15.2 — 4/4 (без GUI), 3.14.6 — 18/18; `py -3 main.pyw` → «Не найден модуль PySide6» без UAC; git: коммит §4, old\ и test\ не в коммите, status чист; лимиты: backlog 6 369 Б, changelog 10 360 Б, project-map 11 929 Б; временные файлы удалены
-NEXT_ACTION: решить по PySide6 в 3.15.2 — выполнить `py -3 -m pip install PySide6` (6.12.1) и дать команду на повтор headless (B21), либо отменить унификацию и оставить `py -3.14 main.pyw`
+STATUS: ok
+CHANGED_FILES: requirements.txt, memory-bank/project-map.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/backlog.md, _exchange/report.md, .git (коммит §5)
+VALIDATION: py -3 = 3.15.2 (C:\Python315), PySide6 6.12.1 + psutil 7.2.2 импортируются; py -3.14 = 3.14.6 (PySide6 6.11.2 + psutil 7.2.2); headless test\_env_check5.py на 3.15.2 (offscreen, -B) — 18/18; smoke точки входа (runpy, offscreen, 5 с) — окно открыто, «Не найден модуль»/трейсбеков нет; main.pyw и APP_VERSION не менялись; test\ SHA-256 = §6, old\ не тронут; лимиты: backlog 6385 Б, changelog 10041 Б (B11 → changelog_arch.md), project-map 11259 Б; git: коммит §5, old\/test\ не в коммите, status чист; временные файлы удалены
+NEXT_ACTION: выполнить живой запуск `py -3 main.pyw` (клик в UAC), проверить окна «Справка» (`F1`) и «О программе» и снять скриншоты в screenshots\ — закрытие B12
 ---END---
-

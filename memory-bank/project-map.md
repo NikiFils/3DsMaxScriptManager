@@ -29,11 +29,11 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 | Название | 3ds Max Script Manager, код `3DSM` (`app_meta.py`) |
 | Автор | NikiFils |
 | Версия | `1.0` (меняет только Заказчик) |
-| Точка входа | `main.pyw` — 994 стр., 46 905 Б, UTF-8, CRLF, SHA-256 `803c61c4b0d4…` (§3; в §4 не менялся) |
-| Интерпретатор (§4) | основной (цель): **Python 3.15.2 — `py -3`** (`C:\Python315`, по умолчанию); резервный: 3.14.6 — `py -3.14` |
-| Команда запуска | **`py -3 main.pyw`** (§4). Факт 16.12.2026: в 3.15.2 `psutil 7.2.2` есть, **PySide6 нет** → «Не найден модуль PySide6» и выход без UAC, поэтому рабочий запуск пока **`py -3.14 main.pyw`** (PySide6 6.11.2 + psutil 7.2.2). `run_as_admin()` — после проверок |
+| Точка входа | `main.pyw` — 994 стр., 46 905 Б, UTF-8, CRLF, SHA-256 `803c61c4b0d4…` (§3; в §4 и §5 не менялся) |
+| Интерпретатор (§5) | основной: **Python 3.15.2 — `py -3`** (`C:\Python315`, по умолчанию); резерв: 3.14.6 — `py -3.14` |
+| Команда запуска | **`py -3 main.pyw`** (§5: в 3.15.2 `PySide6 6.12.1` + `psutil 7.2.2`, headless 18/18). `run_as_admin()` — после проверок; живой запуск под UAC — B12 |
 | Зависимости | `requirements.txt`: `PySide6>=6.6`, `psutil>=5.9` (§3) |
-| Git | `.git` — репозиторий (initial commit §3 + коммит §4); `old/`, `test/` в `.gitignore` |
+| Git | `.git` — репозиторий (initial commit §3 + коммиты §4, §5); `old/`, `test/` в `.gitignore` |
 | Сборка `.exe` | планируется `OUT\` (наборов в проекте нет) |
 
 ## 3. Структура папок
@@ -43,7 +43,7 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 ├─ main.pyw                 точка входа + окна «О программе»/«Справка» (994 стр.)
 ├─ app_meta.py              метаданные: APP_NAME / APP_TITLE / APP_AUTHOR / APP_VERSION
 ├─ requirements.txt         PySide6>=6.6, psutil>=5.9 (§3)
-├─ .git\                    репозиторий, initial commit (§3)
+├─ .git\                    репозиторий, initial commit (§3) + коммиты §4, §5
 ├─ .gitignore               из _Starter-kit + old/, test/, GitHub/, .vscode/, *.pyc, *.pyo
 ├─ .clinerules\             workflow.md — правила Cline (+ раздел про old\)
 ├─ templates\               образцы окон — 5 файлов (не рабочие файлы)
@@ -68,7 +68,7 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 | `templates\` | `app_meta_template.py`, `about_template.py`, `help_template.py`, `cli_output_template.py`, `README.md` — образцы | не правятся |
 | `.gitignore` | секреты, артефакты сборки, логи, `__pycache__`; §3 дописаны `old/`, `test/`, `GitHub/`, `.vscode/`, `*.pyc`, `*.pyo` | Cline (по задаче) |
 | `memory-bank\*` | память проекта (лимиты: карта 12 КБ, changelog 12 КБ, backlog 8 КБ); `requirements-audit.md` — аудит требований 1–7 и варианты архитектуры | Cline |
-| `_exchange\task.md` | задача от Заказчика (сейчас — задача `§4`) | только Заказчик |
+| `_exchange\task.md` | задача от Заказчика (сейчас — задача `§5`) | только Заказчик |
 | `_exchange\report.md` | отчёт Cline, перезаписывается каждой задачей | Cline |
 
 ## 5. `old\` — архив, только чтение
@@ -107,16 +107,13 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 
 ## 9. Не удалось прочитать / подозрительное
 
-* **§4 (16.12.2026): в `py -3` (3.15.2) `psutil 7.2.2` есть, а `PySide6` НЕТ** — ни в
-  `C:\Python315\Lib\site-packages`, ни в user site (`pip show PySide6` → not found);
-  `pip index versions PySide6` для 3.15 отдаёт 6.12.1/6.12.0. Пакеты не ставились (запрет
-  задачи) → **GUI на 3.15 не проверялся**, `main.pyw` не менялся, headless на 3.14 — 18/18.
-* Живой запуск `main.pyw` не выполнялся (UAC + установка на реальный Max): §3 — headless
-  14/14 (PySide6 6.11.2, Python 3.14). Сбой запуска (§3): `py -3` без `PySide6`,
-  `py -3.14` без `psutil` (доставлен 7.2.2), аварийная ветка строила `QMessageBox` без
-  `QApplication`, `run_as_admin()` уходил в UAC до проверок — подробно `changelog.md` §3.
-* `PySide6 6.12.1` для 3.15 тянет Addons/WebEngine — не ставился.
-* `_exchange\task.md` — задача `§4` (только чтение). `README.md` в корне нет.
+* **§5 (16.12.2026): окружение 3.15.2 полное** — `PySide6 6.12.1` (user site, тянет
+  Addons/Essentials/Pdf/WebEngine) + `psutil 7.2.2`; headless на 3.15 — 18/18, `main.pyw`
+  не менялся. В offscreen Qt пишет «Cannot find font directory … lib\fonts» (косметика).
+* Живой запуск `main.pyw` под UAC не выполнялся (нужен клик в UAC): §3 — headless 14/14,
+  §4 — 18/18 (3.14.6), §5 — 18/18 (3.15.2) + smoke точки входа offscreen без ошибок.
+  Сбой запуска (§3) — подробно `changelog.md` §3; остаётся B12.
+* `_exchange\task.md` — задача `§5` (только чтение). `README.md` в корне нет.
 * `templates\about_template.py` / `help_template.py` — образцы под tkinter/flet; в проекте
   свои диалоги в том же стиле (PySide6), образцы не правились.
 * Бинарные `.mzp` — только метаданные и хеши, без распаковки и декомпиляции.
@@ -124,12 +121,10 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 
 ## 10. Как проверить, что всё работает
 
-1. `py -3.14 main.pyw` → UAC и окно «3ds Max Script Manager (Администратор)»; в меню
-   «Справка» — пункты «Справка» (`F1`) и «О программе». Пока в 3.15.2 нет PySide6 — это
-   рабочий запуск.
-2. `py -3 main.pyw` → сообщение «Не найден модуль PySide6…» и выход без UAC. После
-   `py -3 -m pip install PySide6` (решение Заказчика) та же команда — цель §4.
+1. `py -3 main.pyw` → UAC и окно «3ds Max Script Manager (Администратор)»; в меню
+   «Справка» — пункты «Справка» (`F1`) и «О программе». Основной запуск (§5).
+2. `py -3.14 main.pyw` — резерв (PySide6 6.11.2 + psutil 7.2.2), поведение то же.
 3. `py -3 -m pip install -r requirements.txt` — зависимости основного интерпретатора.
-4. `git status --short` — пусто; `git log --oneline` — initial commit (§3) + коммит §4.
+4. `git status --short` — пусто; `git log --oneline` — коммиты §3, §4, §5.
 5. SHA-256 4 файлов `test\_скрипты на тест\` совпадает с §6; `old\` — как в §5.
 

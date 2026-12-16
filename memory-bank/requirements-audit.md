@@ -207,3 +207,45 @@ class Installer(Protocol):
 | `DragDropToMaxInstaller` | любой, если Max запущен и выбран режим «в окно Max» | перетаскивание / `IDropTarget` на окно Max |
 | `ScriptManagerInstaller` | `.mzp`, `.ms` при явном выборе | установка штатным ScriptPackager |
 | `UnknownInstaller` (fallback) | — | ничего не пишет: `Report(ok=False, message="нет обработчика")` |
+
+### 5.8 Контракт `Installer` реализован (§7, 16.12.2026)
+
+Эскиз §5.7 реализован в отдельном модуле **`installers.py`** (473 стр., ядро без Qt —
+импортируется и тестируется headless, без PySide6); `main.pyw` (1044 → 941 стр., 44 411 Б)
+переведён на реестр обработчиков.
+
+* **Контракт:** `Target` (из словаря `MaxDetector` — `Target.from_dict`), `Report`
+  (`source`, `handler`, `kind`, `dest`, `ok`, `message`, `needs_restart` + служебные
+  `dest_dir`, `registry_type`, `registry_path`, `logs`), базовый `Installer`
+  (`can_handle(file) -> float`, `install(file, target) -> Report`).
+* **Реестр:** `HANDLERS = [MsInstaller, PyInstallerFile, McrInstaller, MzpInstaller,
+  PluginInstaller, UnknownInstaller]`; порядок = приоритет при равной уверенности.
+* **Выбор:** `installer_for(file)` — `max(confidence)`, порог `0.5`, иначе
+  `UnknownInstaller`; `install_file(file, target)` — при `ok=False` пробует следующих
+  кандидатов с `confidence >= 0.3` (каждый не больше раза). В текущем наборе на каждый
+  формат ровно один кандидат выше порога, поэтому fallback — задел для §8.
+* **can_handle:** расширение 0.8 (`.ms/.mse`, `.py`, `.mcr`, `.mzp`, `.dll/.dlm`) +
+  содержимое: `macroScript` (+0.1), `pymxs`/`maxPlus` (+0.1), `MZ`-заголовок (+0.1),
+  zip-листинг с папками/`install.ms` (+0.1…+0.2), лимит 1.0.
+* **Интеграция:** `InstallWorker.run` только собирает файлы → `install_file` → `Report` →
+  строки «Отчёта установки»/«Журнала»; `registry.json` пишет воркер по
+  `registry_type`/`registry_path`. `_handle_mzp` оставлен тонкой обёрткой над
+  `MzpInstaller` (возвращает реальный `ok`); `_create_macro` удалён (обёртка — в
+  `MsInstaller`); `shutil/zipfile/tempfile` из `main.pyw` убраны.
+* **B22 закрыт:** `_safe_extract` проверяет каждый путь архива (`resolve()` + `parents`)
+  до `extractall`, zip-slip → `Report(ok=False, «… zip-slip …»)`; файлы корня `.mzp` без
+  `install.ms`/`setup.ms` → `scripts` (было — корень Max); Startup — `scripts\Startup`.
+* **B24 закрыт:** `.mcr`-обёртка только у `MsInstaller` (`.ms/.mse`); `.py` — копия в
+  `scripts` без обёртки (+строка «Журнала»); `.dlu/.dlt/.flt` (и прочее) →
+  `UnknownInstaller` — отказ, файлы не пишутся; перезапись `.mcr` (обёртка, принесённый
+  макрос, `.mcr` из `.mzp`) — предупреждение в «Журнал».
+* **Поведение** `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` не изменилось (папки, типы в отчёте,
+  `registry.json`, Startup-лаунчер, уведомление Max).
+* **Не реализовано (→ §8):** `.dlu/.dlt/.flt` (`DluInstaller`), drag-and-drop на окно Max,
+  установка через менеджер скриптов; `.py` по-прежнему только копируется в `scripts`
+  (запуск через Python-хост Max — открытый вопрос).
+* **Проверено:** headless `test\_check7.py` — 110/110 (выбор обработчиков и confidence,
+  порог 0.5, fallback, zip-slip ×3, корневые файлы `.mzp`, карта папок и Startup,
+  обёртка только `.ms/.mse`, отказ `.dlu/.dlt/.flt`, перезапись `.mcr`, `InstallWorker.run`
+  целиком с `registry.json` и уведомлением, 4 реальных образца `test\_скрипты на тест\`);
+  smoke окна offscreen — 3 версии Max, about/help, `APP_VERSION` = `1.0`.

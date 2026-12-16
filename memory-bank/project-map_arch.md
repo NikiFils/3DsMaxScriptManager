@@ -33,3 +33,19 @@ old\
 
 Проверено headless §4 (3.14.6): окна собираются, заголовки `О программе — 3ds Max Script
 Manager` и `Справка — 3ds Max Script Manager`, меню `['Справка', 'О программе']`, `F1`.
+
+## §9 «Не удалось прочитать / подозрительное» (перенесено 16.12.2026, задача §7)
+
+* **§5 (16.12.2026): окружение 3.15.2 полное** — `PySide6 6.12.1` (user site, тянет
+  Addons/Essentials/Pdf/WebEngine) + `psutil 7.2.2`; headless на 3.15 — 18/18, `main.pyw`
+  не менялся. В offscreen Qt пишет «Cannot find font directory … lib\fonts» (косметика).
+* Живой запуск `main.pyw` под UAC в §6 проверен Заказчиком — B12 закрыта (скриншоты отложены
+  до README); headless: §3 — 14/14, §4 — 18/18, §5 — 18/18, §6 — 32/32.
+* **§7 (16.12.2026):** контракт `Installer` вынесен в `installers.py` (473 стр., без Qt),
+  `main.pyw` 941 стр.; headless `test\_check7.py` — **110/110**, smoke окна offscreen —
+  3 версии Max, about/help, `APP_VERSION` = `1.0`; B22 и B24 закрыты.
+* `_exchange\task.md` — задача `§7` (только чтение). `README.md` в корне нет.
+* `templates\about_template.py` / `help_template.py` — образцы под tkinter/flet; в проекте
+  свои диалоги в том же стиле (PySide6), образцы не правились.
+* Бинарные `.mzp` — только метаданные и хеши, без распаковки и декомпиляции.
+* Наборы `_Starter-kit` / `_exe` / `_github-kit` — вне проекта, не копировались.

@@ -1,11 +1,8 @@
 import os
 import sys
-import shutil
 import winreg
-import zipfile
 import json
 import re
-import tempfile
 import ctypes
 import importlib.util
 from pathlib import Path
@@ -68,6 +65,9 @@ from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
 
 # --- Метаданные программы: единый источник для окон «О программе»/«Справка» ---
 from app_meta import APP_NAME, APP_TITLE, APP_AUTHOR, APP_VERSION
+
+# --- Обработчики установки (§7): контракт `Installer`, ядро без Qt — `installers.py` ---
+from installers import Target, MzpInstaller, install_file
 
 # --- Права администратора: после проверок, чтобы ошибки зависимостей были видны до UAC ---
 run_as_admin()
@@ -406,78 +406,20 @@ class InstallWorker(QThread):
         super().__init__()
         self.files = files
         self.target = target_version
+        self.target_obj = Target.from_dict(target_version)
         self.block_if_running = block_if_running
         self.overwrite_flags = overwrite_flags
 
     def _handle_mzp(self, src: Path, max_root: Path, usermacros: Optional[Path], version: str) -> Tuple[bool, List[str]]:
-        installed_items = []
-        with tempfile.TemporaryDirectory(prefix="mzp_") as temp_dir_str:
-            temp_dir = Path(temp_dir_str)
-            with zipfile.ZipFile(src, 'r') as zip_ref:
-                zip_ref.extractall(temp_dir)
+        """Точка совместимости (§7): распаковка MZP перенесена в `MzpInstaller`.
 
-            folders_map = {
-                "scripts": max_root / "scripts",
-                "plugins": max_root / "plugins",
-                "macroscripts": usermacros if usermacros else max_root / "usermacros",
-                "ui": max_root / "ui",
-                "startup": max_root / "scripts" / "startup",
-                "help": max_root / "help",
-                "icons": max_root / "icons",
-            }
-
-            for folder_name, dest_folder in folders_map.items():
-                src_folder = temp_dir / folder_name
-                if src_folder.exists() and src_folder.is_dir():
-                    dest_folder.mkdir(parents=True, exist_ok=True)
-                    for item in src_folder.iterdir():
-                        dest_item = dest_folder / item.name
-                        if item.is_dir():
-                            shutil.copytree(item, dest_item, dirs_exist_ok=True)
-                        else:
-                            shutil.copy2(item, dest_item)
-                        installed_items.append(str(dest_item))
-                    self.log.emit(f"📁 Содержимое папки '{folder_name}' скопировано в {dest_folder}")
-
-            for item in temp_dir.iterdir():
-                if item.is_file() and item.suffix.lower() == '.mcr':
-                    dest_folder = usermacros if usermacros else max_root / "usermacros"
-                    dest_folder.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(item, dest_folder / item.name)
-                    installed_items.append(str(dest_folder / item.name))
-                    self.log.emit(f"📄 Макрос {item.name} скопирован в usermacros")
-
-            install_script = None
-            for root, dirs, files in os.walk(temp_dir):
-                for file in files:
-                    if file.lower() in ("install.ms", "setup.ms"):
-                        install_script = Path(root) / file
-                        break
-                if install_script:
-                    break
-
-            if install_script:
-                startup_dir = max_root / "scripts" / "startup"
-                startup_dir.mkdir(parents=True, exist_ok=True)
-                dest_install = startup_dir / f"_AutoDeploy_Install_{src.stem}.ms"
-                shutil.copy2(install_script, dest_install)
-                launcher = startup_dir / f"_AutoDeploy_Run_{src.stem}.ms"
-                launcher_content = f'''-- AutoDeploy launcher for {src.name}
-fileIn @"{dest_install.resolve()}"
-deleteFile @"{dest_install.resolve()}"
-deleteFile (getThisScriptFilename())
-'''
-                launcher.write_text(launcher_content, encoding='utf-8')
-                installed_items.append(str(dest_install))
-                self.log.emit(f"📝 Установочный скрипт {install_script.name} будет выполнен при следующем запуске 3ds Max")
-            else:
-                for item in temp_dir.iterdir():
-                    if item.is_file() and item.suffix.lower() not in ('.mcr', '.txt', '.pdf'):
-                        dest_item = max_root / item.name
-                        shutil.copy2(item, dest_item)
-                        installed_items.append(str(dest_item))
-
-        return True, installed_items
+        Возвращает реальный результат распаковки (`ok`, список путей), а не всегда `True`.
+        Подпись сохранена, чтобы старые вызовы продолжали работать.
+        """
+        report = MzpInstaller().install(src, self.target_obj)
+        for line in report.logs:
+            self.log.emit(line)
+        return report.ok, [str(path) for path in report.dest]
 
     def run(self):
         success_count = 0
@@ -487,7 +429,6 @@ deleteFile (getThisScriptFilename())
         plugins_system = self.target.get("plugins")
         usermacros = self.target.get("usermacros")
         startup = self.target.get("startup")
-        max_root = self.target.get("root")
         version = self.target.get("version")
 
         if not scripts_system:
@@ -523,53 +464,25 @@ deleteFile (getThisScriptFilename())
                 continue
 
             ext = src.suffix.lower()
-            dest_dir = None
-            file_type = ""
 
             try:
-                if ext == '.mzp':
-                    if not max_root:
-                        raise Exception("Нет корневого пути для установки MZP")
-                    success, items = self._handle_mzp(src, max_root, usermacros, version)
-                    if success:
-                        self.report.emit(src.name, "MZP-архив", str(max_root), True, "")
-                        self.log.emit(f"✅ Установлен {src.name}")
-                        add_to_registry(src.name, "mzp", max_root, version)
-                        success_count += 1
-                        installed_names.append(src.name)
-                    else:
-                        raise Exception("Ошибка распаковки MZP")
-
-                elif ext == '.mcr':
-                    dest_dir = usermacros if usermacros else Path(scripts_system).parent / "usermacros"
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dest_dir / src.name)
-                    file_type = "MACRO"
-                    add_to_registry(src.name, "macro", dest_dir / src.name, version)
-
-                elif ext in ('.dll', '.dlm'):
-                    dest_dir = plugins_system if plugins_system else Path(scripts_system)
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dest_dir / src.name)
-                    file_type = "PLUGIN"
-                    add_to_registry(src.name, "plugin", dest_dir / src.name, version)
-
-                else:  # .ms, .mse, .py
-                    dest_dir = Path(scripts_system)
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dest_dir / src.name)
-                    file_type = "SCRIPT"
-                    add_to_registry(src.name, "script", dest_dir / src.name, version)
-                    self._create_macro(src.name, usermacros)
-
-                if ext != '.mzp':
-                    self.report.emit(src.name, file_type, str(dest_dir), True, "")
-                    self.log.emit(f"✅ {src.name} -> {dest_dir}")
+                # §7: выбор обработчика по расширению/содержимому (реестр `HANDLERS`), fallback при ok=False
+                result = install_file(src, self.target_obj)
+                for line in result.logs:
+                    self.log.emit(line)
+                if result.ok:
+                    if result.registry_type:
+                        add_to_registry(src.name, result.registry_type,
+                                        result.registry_path or result.dest_dir or src, version)
+                    self.report.emit(src.name, result.kind, str(result.dest_dir or ""), True, "")
                     success_count += 1
                     installed_names.append(src.name)
+                else:
+                    self.report.emit(src.name, ext or result.kind, str(result.dest_dir or ""), False, result.message)
+                    self.log.emit(f"❌ Ошибка установки {src.name}: {result.message}")
 
             except Exception as e:
-                self.report.emit(src.name, ext, str(dest_dir) if dest_dir else "", False, str(e))
+                self.report.emit(src.name, ext, "", False, str(e))
                 self.log.emit(f"❌ Ошибка установки {src.name}: {e}")
 
             self.progress.emit(idx + 1)
@@ -579,22 +492,6 @@ deleteFile (getThisScriptFilename())
             self._create_notification_script(startup, installed_names)
 
         self.finished.emit(success_count)
-
-    def _create_macro(self, script_name: str, usermacros_dir: Optional[Path]):
-        if not usermacros_dir:
-            return
-        base_name = Path(script_name).stem
-        macro_content = f'''macroScript {base_name}
-category:"AutoDeploy"
-buttonText:"{base_name}"
-tooltip:"Запуск скрипта {script_name}"
-(
-    fileIn (getDir #scripts + "\\\\{script_name}")
-)
-'''
-        macro_path = usermacros_dir / f"{base_name}.mcr"
-        macro_path.write_text(macro_content, encoding='utf-8')
-        self.log.emit(f"✅ Создан макрос для {script_name} -> {macro_path}")
 
     def _create_notification_script(self, startup_dir: Path, installed_files: List[str]):
         startup_dir = Path(startup_dir)

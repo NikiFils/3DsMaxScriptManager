@@ -15,6 +15,36 @@
 
 ## Записи
 
+## 16.12.2026 — §7: контракт `Installer`, перенос обработчиков, B22 и B24
+
+* Создан `installers.py` (473 стр., ядро без Qt): `Target`, `Report`, базовый `Installer`
+  (`can_handle(file) -> float`, `install(file, target) -> Report`), обработчики
+  `MsInstaller`, `PyInstallerFile`, `McrInstaller`, `MzpInstaller`, `PluginInstaller`,
+  `UnknownInstaller`; реестр `HANDLERS`, выбор `max(confidence)` с порогом 0.5
+  (`installer_for`), fallback-цепочка `install_file` (кандидаты ≥ 0.3, каждый один раз —
+  в текущем наборе no-op, задел §8). `can_handle` = расширение (0.8) + содержимое
+  (`macroScript`, `pymxs`, zip-листинг, `MZ`), лимит 1.0.
+* `main.pyw` (1044 → 941 стр., 50 149 → 44 411 Б): `InstallWorker.run` только собирает
+  файлы → `install_file` → `Report` → строки «Отчёта установки»/«Журнала»; `registry.json`
+  по-прежнему пишет воркер (тип/путь — из `Report`). `_handle_mzp` — тонкая обёртка над
+  `MzpInstaller` с реальным результатом (мёртвая ветка «Ошибка распаковки MZP» убрана),
+  `_create_macro` и `shutil/zipfile/tempfile` из `main.pyw` удалены.
+* Поведение `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` сохранено (папки, типы в отчёте,
+  `registry.json`, Startup-лаунчер, уведомление Max).
+* B22: zip-slip — проверка путей (`resolve()` + `parents`) до `extractall`, архив с
+  выходом за целевую папку отклоняется; файлы корня `.mzp` без `install.ms`/`setup.ms` →
+  `scripts` (было — корень Max); путь Startup — `scripts\Startup`.
+* B24: `.mcr`-обёртка только у `MsInstaller` (`.ms/.mse`); `.py` — копия в `scripts` без
+  обёртки (+строка в «Журнал»); `.dlu/.dlt/.flt` → `UnknownInstaller` (отказ, ничего не
+  пишется); перезапись `.mcr` (обёртки и принесённого макроса) — предупреждение в «Журнал».
+* Память: `requirements-audit.md` §5.8, `backlog.md` (B22/B24 → готово и в
+  `backlog_arch.md`, B15 — частично, открыта до §8), `changelog_arch.md` — +§3,
+  `project-map.md` — `installers.py`, размеры, §7.
+* Проверено: `ast.parse` OK (`main.pyw` 941 стр., `installers.py` 473 стр.); headless
+  `test\_check7.py` (offscreen, `py -3 -B`, временный, удалён) — **110/110**; smoke окна
+  offscreen — 3 версии Max, заголовок, about/help, `APP_VERSION` = `1.0`.
+* Git: коммит §7; `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 16.12.2026 — §6: детект всех версий 3ds Max, «Закрыть», единый термин «скрипты», аудит `main.pyw`
 
 * Детект (`MaxDetector`, `main.pyw` 994 → 1044 стр.): путь из реестра берётся и значениями
@@ -85,33 +115,6 @@
 * Git: коммит §4 (проверка 3.15 + память); `old\`, `test\` в коммит не попали. Самая старая
   запись (инвентаризация 15.12.2026) дословно перенесена в новый `changelog_arch.md`.
 
-## 16.12.2026 — §3: причина сбоя запуска, requirements.txt, git init, аудит требований 1–7
-
-* Причина «не запускается»: зависимости разнесены по интерпретаторам — `py -3` (3.15.2)
-  без `PySide6`, `py -3.14` (3.14.6) без `psutil`; аварийная ветка `psutil` строила
-  `QMessageBox` без `QApplication` (падение Qt), а `run_as_admin()` уходил в UAC до
-  проверок — у `.pyw` нет консоли, ошибка не видна. Поставлен `psutil 7.2.2` в 3.14.
-* `main.pyw` (969 → 994 стр., 45 624 → 46 905 Б, SHA-256 `803c61c4b0d4…`): `import importlib.util`; проверка
-  зависимостей `_module_present()` / `_fail_missing_module()` до импорта Qt (сообщение +
-  подсказка `"<python>" -m pip install PySide6`); `run_as_admin()` перенесён после
-  проверок и импорта `app_meta`; `input()` в `__main__` — только при интерактивной
-  консоли. Логика деплойера не менялась, `APP_VERSION` остался `1.0`.
-* Создан `requirements.txt` (`PySide6>=6.6`, `psutil>=5.9`).
-* `.gitignore` дополнен: `old/`, `test/`, `GitHub/`, `.vscode/`, `*.pyc`, `*.pyo`
-  (`OUT/`, `.env`, `__pycache__/` уже были). `git init` + корневой коммит: 18 файлов,
-  `old\` и `test\` не попали, `git status` чистый.
-* Создан `memory-bank\requirements-audit.md`: аудит пп. 1–7 (1–4 частично, 5–7 нет) и
-  5 вариантов архитектуры (A модульный монолит, B реестр обработчиков установки,
-  C внешний анализатор `.max`, D ядро без Qt + CLI, E веб — отклонён).
-* Память: `project-map.md` актуализирован (запуск, `requirements.txt`, `.git`,
-  планируемые `OUT\`/`GitHub\`, чистка общего уровня); `backlog.md` — B03, B07, B10, B13
-  закрыты, B05/B06 → `backlog_frozen.md`, B01/B02/B08/B11 → `backlog_arch.md`, заведены
-  B14–B20.
-* Проверено: `ast.parse` OK (994 стр., CRLF, 46 905 Б); headless-тест 14/14 (PySide6
-  6.11.2, offscreen): импорт `main.pyw`, оба окна, меню, `F1`, ветка «нет модуля»;
-  `py -3 main.pyw` печатает «Не найден модуль PySide6…» и выходит без UAC; SHA-256
-  `test\` и состав `old\` не изменились; временный тест удалён.
-
 > В `changelog_arch.md` перенесены дословно: «15.12.2026 — инвентаризация проекта и
-> создание карты» (§4), «16.12.2026 — B11 …» (§5) и «15.12.2026 — сборка проекта
-> 3ds Max Script Manager (§1)» (§6) — лимит 12 КБ.
+> создание карты» (§4), «16.12.2026 — B11 …» (§5), «15.12.2026 — сборка проекта
+> 3ds Max Script Manager (§1)» (§6) и «16.12.2026 — §3 …» (§7) — лимит 12 КБ.

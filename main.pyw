@@ -170,7 +170,7 @@ def get_logical_drives():
             drives.append(chr(65 + letter) + ":\\")
     return drives
 
-# --- Улучшенный детектор версий 3ds Max (без изменений) ---
+# --- Детектор версий 3ds Max (§6: все версии, год из внутреннего номера, папка «- 64bit») ---
 class MaxDetector:
     _cache: Optional[List[Dict[str, Any]]] = None
     EXCLUDE_KEYWORDS = ['collector', 'utility', 'sdk', 'server', 'network', 'license', 'manager', 'megarender']
@@ -185,6 +185,43 @@ class MaxDetector:
                 return False
         return True
 
+    # Внутренний номер версии → год релиза: 12.0 = 3ds Max 2010, 16.0 = 2014, 24.0 = 2022, 26.0 = 2024
+    INTERNAL_YEAR_OFFSET = 1998
+
+    @classmethod
+    def _to_year(cls, ver: str) -> str:
+        """'26.0' → '2024' (внутренний номер), '2024' → '2024' (год), иначе — как есть."""
+        text = str(ver).strip()
+        if re.fullmatch(r"\d{4}", text):
+            return text
+        match = re.fullmatch(r"(\d+)(?:\.\d+)?", text)
+        if match and int(match.group(1)) >= 12:
+            return str(int(match.group(1)) + cls.INTERNAL_YEAR_OFFSET)
+        return text
+
+    @classmethod
+    def _user_locale_dir(cls, ver: str) -> Tuple[Path, str]:
+        """Папка настроек пользователя: «<год> - 64bit» (2014+), иначе «<год>» (её и берём
+        самую свежую). Язык — из настоящих папок локалей (ENU, DEU, …); «ENU — копия» и
+        прочее отбрасывается, при нескольких локалях приоритет у ENU, иначе — самая свежая."""
+        autodesk_dir = Path(os.environ["LOCALAPPDATA"]) / "Autodesk" / "3dsMax"
+        candidates = [autodesk_dir / f"{ver} - 64bit", autodesk_dir / ver]
+        existing = [p for p in candidates if p.is_dir()]
+        with_ini = [p for p in existing if (p / "3dsmax.ini").is_file()]
+        user_base = (with_ini or existing or [candidates[1]])[0]
+
+        locales = []
+        if user_base.is_dir():
+            locales = [f for f in user_base.iterdir() if f.is_dir() and re.fullmatch(r"[A-Z]{3}", f.name)]
+        if locales:
+            enu = [f for f in locales if f.name == "ENU"]
+            user_locale = enu[0] if enu else max(locales, key=lambda p: p.stat().st_mtime)
+            language = user_locale.name
+        else:
+            user_locale = user_base / "ENU"
+            language = "ENU"
+        return user_locale, language
+
     @classmethod
     def _add_version_from_path(cls, max_root: Path, ver: str, versions: List[Dict], found_paths: set):
         max_root = max_root.resolve()
@@ -195,16 +232,10 @@ class MaxDetector:
             log_message(f"⏭️ Пропущена нестандартная установка: {max_root}")
             return
 
+        ver = cls._to_year(ver)
         scripts_system = max_root / "scripts"
         plugins_system = max_root / "plugins"
-        user_base = Path(os.environ["LOCALAPPDATA"]) / "Autodesk" / "3dsMax" / ver
-        locale_folders = [f for f in user_base.iterdir() if f.is_dir()] if user_base.exists() else []
-        if locale_folders:
-            user_locale = max(locale_folders, key=lambda p: p.stat().st_mtime)
-            language = user_locale.name
-        else:
-            user_locale = user_base / "ENU"
-            language = "ENU"
+        user_locale, language = cls._user_locale_dir(ver)
         usermacros = user_locale / "usermacros"
         scripts_user = user_locale / "scripts"
         startup = user_locale / "Scripts" / "Startup"
@@ -246,16 +277,24 @@ class MaxDetector:
                                 loc = winreg.QueryValueEx(subkey, "Location")[0]
                         except FileNotFoundError:
                             with winreg.OpenKey(key, ver) as ver_key:
-                                num_sub, _, _ = winreg.QueryInfoKey(ver_key)
-                                for j in range(num_sub):
-                                    sub_name = winreg.EnumKey(ver_key, j)
-                                    if sub_name.startswith("MAX-"):
-                                        try:
-                                            with winreg.OpenKey(ver_key, sub_name) as sub:
-                                                loc = winreg.QueryValueEx(sub, "Installdir")[0]
-                                                break
-                                        except:
-                                            continue
+                                # 2014+: путь лежит значениями прямо в ключе версии (Location / Installdir)
+                                for value_name in ("Location", "Installdir"):
+                                    try:
+                                        loc = winreg.QueryValueEx(ver_key, value_name)[0]
+                                        break
+                                    except FileNotFoundError:
+                                        continue
+                                if not loc:
+                                    num_sub, _, _ = winreg.QueryInfoKey(ver_key)
+                                    for j in range(num_sub):
+                                        sub_name = winreg.EnumKey(ver_key, j)
+                                        if sub_name.startswith("MAX-"):
+                                            try:
+                                                with winreg.OpenKey(ver_key, sub_name) as sub:
+                                                    loc = winreg.QueryValueEx(sub, "Installdir")[0]
+                                                    break
+                                            except Exception:
+                                                continue
                         if loc and os.path.exists(loc):
                             cls._add_version_from_path(Path(loc), ver, versions, found_paths)
                     except Exception as e:
@@ -291,7 +330,14 @@ class MaxDetector:
                                 if loc and os.path.exists(loc):
                                     ver_match = re.search(r'(\d{4}(?:\.\d+)?)', display_name)
                                     ver = ver_match.group(1) if ver_match else subkey_name
-                                    cls._add_version_from_path(Path(loc), ver, versions, found_paths)
+                                    root = Path(loc)
+                                    # AdODIS пишет InstallLocation = «C:\Program Files\Autodesk»
+                                    # без папки версии — пробуем «<InstallLocation>\3ds Max <год>»
+                                    if not (root / "3dsmax.exe").exists() and ver.isdigit():
+                                        candidate = root / f"3ds Max {ver}"
+                                        if (candidate / "3dsmax.exe").exists():
+                                            root = candidate
+                                    cls._add_version_from_path(root, ver, versions, found_paths)
                     except:
                         continue
             except Exception as e:
@@ -561,9 +607,9 @@ tooltip:"Запуск скрипта {script_name}"
 local installedFiles = #({file_list_str})
 local msg = ""
 if installedFiles.count == 1 then (
-    msg = "Был установлен / обновлён компонент:\\n\\n" + installedFiles[1]
+    msg = "Был установлен / обновлён скрипт:\\n\\n" + installedFiles[1]
 ) else if installedFiles.count > 1 then (
-    msg = "Были установлены / обновлены компоненты:\\n\\n"
+    msg = "Были установлены / обновлены скрипты:\\n\\n"
     for i = 1 to installedFiles.count do (
         msg += "• " + installedFiles[i] + "\\n"
     )
@@ -587,7 +633,7 @@ def about_text() -> str:
         f"Автор: {APP_AUTHOR}",
         f"Код программы: {APP_NAME}",
         "",
-        "Установка и развёртывание скриптов и плагинов в 3ds Max.",
+        "Установка и развёртывание скриптов в 3ds Max.",
     ])
 
 
@@ -596,7 +642,10 @@ def help_text() -> str:
     return "\n".join([
         f"{APP_TITLE} — справка",
         "",
-        "Назначение: установка и развёртывание скриптов и плагинов в 3ds Max.",
+        "Назначение: установка и развёртывание скриптов в 3ds Max.",
+        "",
+        "Терминология: «скрипты» — общее название для скриптов, плагинов, макросов,",
+        "архивов и всего остального, что устанавливает программа.",
         "",
         "Основные действия:",
         "1. Перетащите файлы (.ms, .mcr, .py, .dlm, .dll, .mzp, .mse) в верхнюю область окна",
@@ -605,7 +654,7 @@ def help_text() -> str:
         "3. При необходимости включите «Блок если Max запущен» — пока 3ds Max открыт,",
         "   установка не идёт.",
         "4. Нажмите «Установить». Результат по каждому файлу — в таблице «Отчёт установки».",
-        "5. Установленные компоненты — в таблице «Установленные скрипты/плагины»;",
+        "5. Установленные скрипты — в таблице «Установленные скрипты»;",
         "   «Удалить выбранное» убирает запись из реестра программы (файлы на диске остаются).",
         "",
         "Куда устанавливается:",
@@ -639,6 +688,7 @@ class InfoDialog(QDialog):
         view.setPlainText(text)
         layout.addWidget(view)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -754,7 +804,7 @@ class MainWindow(QMainWindow):
         self.log_view.setMaximumHeight(80)
         main_layout.addWidget(self.log_view)
 
-        main_layout.addWidget(QLabel("📦 Установленные скрипты/плагины:"))
+        main_layout.addWidget(QLabel("📦 Установленные скрипты:"))
         tbl_btn_layout = QHBoxLayout()
         self.btn_refresh_table = QPushButton("🔄 Обновить")
         self.btn_refresh_table.clicked.connect(self.refresh_installed_table)
@@ -839,7 +889,7 @@ class MainWindow(QMainWindow):
             return
 
         reply = QMessageBox.question(self, "Подтверждение",
-                                     f"Удалить выбранные компоненты ({len(selected_rows)} шт.) из реестра?\n"
+                                     f"Удалить выбранные скрипты ({len(selected_rows)} шт.) из реестра?\n"
                                      "Файлы на диске не удаляются.",
                                      QMessageBox.Yes | QMessageBox.No)
         if reply != QMessageBox.Yes:

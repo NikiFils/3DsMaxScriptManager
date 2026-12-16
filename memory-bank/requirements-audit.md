@@ -1,6 +1,6 @@
 # Аудит требований §3 C01 (пп. 1–7) и варианты архитектуры
 
-> Дата: 16.12.2026. Объект аудита: `main.pyw` (993 стр.) + `app_meta.py`.
+> Дата: 16.12.2026. Объект аудита: `main.pyw` (993 стр.; аудит §6 — 1044 стр.) + `app_meta.py`.
 > Реализация не выполнялась — только оценка и план. Подзадачи: `B14–B20` в `backlog.md`.
 
 ## 1. Что есть сейчас (факты по коду)
@@ -59,3 +59,151 @@
 (сравнение «нужно vs стоит»); `B20` — на `B16` (требования к версии) и `B18` (требования
 сцены). Открытый вопрос Заказчику: для `B18` допустимо ли вызывать установленный 3ds Max
 (`3dsmaxbatch.exe`) или анализ сцены должен быть полностью офлайн-парсингом `.max`?
+
+---
+
+## 5. Полный аудит `main.pyw` (§6, 16.12.2026)
+
+`main.pyw` пройден целиком: 1044 стр. (до правок §6 — 994). Номера строк — после §6.
+Логика установки в §6 не менялась (только детект, кнопка «Закрыть», термин «скрипты»).
+
+### 5.1 Карта кода
+
+| Блок | Строки | Что делает |
+|---|---|---|
+| `is_admin` / `run_as_admin` | 16–27 | `IsUserAnAdmin` (на POSIX — `os.getuid`); перезапуск `ShellExecuteW("runas", sys.executable, …)`. Отказ в UAC не проверяется (код возврата ≤ 32) — тихий выход |
+| Проверка зависимостей | 30–55 | `_module_present` (`importlib.util.find_spec`) для `PySide6`, `psutil` **до** импорта Qt; `_fail_missing_module` — stderr + `QMessageBox` (если Qt уже есть) + `sys.exit(1)` |
+| Импорт Qt / метаданных | 57–70 | `psutil`, `PySide6.QtWidgets/QtCore/QtGui`, `APP_NAME/APP_TITLE/APP_AUTHOR/APP_VERSION` |
+| `run_as_admin()` | 73 | вызов **на импорте** модуля (тестам нужна подмена `IsUserAnAdmin`) |
+| Пути | 75–83 | `APP_DIR` объявлен и **нигде не используется**; `LOG_DIR = %LOCALAPPDATA%\AutoDeploy` (имя жёсткое, не из `APP_NAME`); `install_log.txt`, `install_debug.log`, `error_log.txt`, `registry.json` |
+| Логи | 86–115 | `log_message` — print + 2 файла; `log_error` — только `error_log.txt`; `clear_logs()` усекает все три файла **при каждом старте** |
+| `registry.json` | 118–151 | ключ `имя|версия`; поля `type`, `path`, `version`, `date`; `get_registry/save_registry/add_to_registry/remove_from_registry/is_already_installed` |
+| `is_max_running` | 154–162 | `psutil.process_iter(['name'])`: `startswith("3dsmax") and endswith(".exe")` — ловит и `3dsmax.exe`, и `3dsmaxbatch.exe` |
+| `get_logical_drives` | 165–171 | `kernel32.GetLogicalDrives()` |
+| `MaxDetector` | 174–397 | `_is_valid_max_root`, `_to_year`, `_user_locale_dir`, `_add_version_from_path`, `get_versions(force_refresh)` + кэш `_cache` |
+| `InstallWorker(QThread)` | 399–624 | сигналы `progress/log/report/finished`; `_handle_mzp`, `run`, `_create_macro`, `_create_notification_script` |
+| Окна «О программе»/«Справка» | 627–704 | `about_text`, `help_text`, `InfoDialog` (кнопка «Закрыть» — §6), `build_about_dialog`, `build_help_dialog` |
+| `MainWindow` | 707–1030 | меню «Справка» (`F1`, «О программе»), drop-зона, очередь, `QComboBox` версий, «Установить», прогресс, «Отчёт установки», «Журнал», «Установленные скрипты», «Удалить выбранное», `QTimer` 1 с → `check_max_state`, `closeEvent` |
+| Точка входа | 1033–1044 | `QApplication` → `MainWindow` → `app.exec()`; `except` → print + traceback + `input()` только в интерактивной консоли |
+
+### 5.2 Реестр и пути (что читается/пишется)
+
+| Источник | Ключ / путь | Что берётся |
+|---|---|---|
+| Реестр Max | `HKLM\SOFTWARE\Autodesk\3dsMax`, `…\WOW6432Node\…` | подразделы = **внутренний номер** (`16.0`, `24.0`, `26.0`); путь: (1) `<ver>\Setup\Location`; (2) значения `Location`/`Installdir` в самом ключе `<ver>` (так у `26.0`); (3) подраздел `MAX-*` → `Installdir` (схема `MAX-n:409`; на машине Заказчика таких ключей нет). `HKCU\…\3dsMax` (там только настройки) не читается |
+| Uninstall | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` + `WOW6432Node\…\Uninstall` | `DisplayName` с «3ds Max» → `InstallLocation`, иначе `DisplayIcon` → родительская папка; год — `(\d{4}(?:\.\d+)?)` из `DisplayName`. У AdODIS `InstallLocation = C:\Program Files\Autodesk` без папки версии — §6 добавляет `3ds Max <год>` |
+| Обход дисков | `<диск>\Program Files`, `Program Files (x86)`, `Autodesk` | папки с «3ds Max»/«3dsMax» + `3dsmax.exe` (на уровень вниз) — **только** при `force_refresh=True` или если реестр/Uninstall ничего не дали |
+| Отсев | `_is_valid_max_root` | обязателен `3dsmax.exe`; `EXCLUDE_KEYWORDS` (`collector, utility, sdk, server, network, license, manager, megarender`) — по подстроке **всего пути** |
+| Папки пользователя | `%LOCALAPPDATA%\Autodesk\3dsMax\<год> - 64bit` (с 2014+, реальная — с `3dsmax.ini`), иначе `<год>` | §6: `<год>\ENU` раньше создавалась самой программой и Max её не читает; локаль — только `^[A-Z]{3}$` (отсекает «ENU — копия»), приоритет `ENU`, иначе самая свежая |
+| Куда ставим | `<root>\scripts`, `<root>\plugins`, `<локаль>\usermacros`, `<локаль>\scripts`, `<локаль>\Scripts\Startup` | — |
+
+### 5.3 Версия и язык
+
+`version` в записи — **год** (`2014`, `2022`, `2024`): `_to_year` переводит внутренний номер
+(≥ 12) в год (`+1998`). Сортировка — по `int(version)` по убыванию (2024 → 2022 → 2014).
+Дедупликация — по `версия_путь` и `found_paths` (путь). Кэш `_cache` живёт до
+`force_refresh=True` (кнопка «Обновить список версий»). `language` = имя папки локали.
+В UI: `3ds Max {version} ({language})`, `userData` = словарь версии; выбирается одна версия
+на установку (механика комбобокса в §6 не менялась).
+
+**Факт по машине Заказчика (§6):** установлены **2014 (16.0)**, **2022 (24.0)**, **2024 (26.0)**,
+все ENU, все `C:\Program Files\Autodesk\3ds Max <год>`; папка `3ds Max 2009` в
+`Program Files (x86)` — без `3dsmax.exe` (не установка). До §6 программа видела **только 2014**:
+ключ `24.0` в реестре без пути, `26.0` — путь значениями (не в `Setup`), Uninstall у 2022/2024
+даёт `C:\Program Files\Autodesk`; обход дисков не запускался, т.к. список был не пуст.
+`2014` vs `24.0` — это год (`DisplayName`) против внутреннего номера (`24.0` = 3ds Max **2022**).
+
+### 5.4 Расширения: что реально происходит
+
+| Расш. | Обработчик | Куда | Тип в отчёте |
+|---|---|---|---|
+| `.mzp` | `zipfile.extractall` во временную папку; папки `scripts`, `plugins`, `macroscripts`→usermacros, `ui`, `startup`→`<root>\scripts\startup`, `help`, `icons`; `.mcr` из корня → usermacros; поиск `install.ms`/`setup.ms` по всему дереву → копия в `Scripts\Startup\_AutoDeploy_Install_<stem>.ms` + лаунчер `_AutoDeploy_Run_<stem>.ms` (`fileIn` + `deleteFile`); **если install-скрипта нет** — файлы корня архива (кроме `.mcr/.txt/.pdf`) копируются в **корень Max** | `<root>` | `MZP-архив` |
+| `.mcr` | копия | `usermacros` | `MACRO` |
+| `.dll`, `.dlm` | копия | `plugins` | `PLUGIN` |
+| `.ms`, `.mse`, `.py` **и любые прочие** | копия в `scripts` + `.mcr`-обёртка `macroScript … fileIn (getDir #scripts + "\\<имя>")` в usermacros | `scripts` | `SCRIPT` |
+| после успеха | `add_to_registry(имя, тип, путь, версия)`; в конце — `AutoDeploy_Notification_<ts>.ms` в Startup (messageBox + сам удаляется) | `registry.json`, Startup | — |
+
+Drag-and-drop на окно программы — только по расширению (`.ms/.mcr/.py/.dlm/.dll/.mzp/.mse`);
+папки и прочее — строка в журнал «⚠️ Пропущен неподдерживаемый файл». Drag-and-drop на окно
+3ds Max и установка через менеджер скриптов — нет (B15).
+
+### 5.5 Ошибки, блокировки, отмена
+
+* Нет модуля → `_fail_missing_module` (stderr + окно + `exit 1`) до запроса прав админа.
+* Файла нет → строка отчёта `неизвестно / Файл не найден`.
+* Уже установлен → `start_deploy` спрашивает Yes/No/Cancel по каждому файлу (Cancel — отмена
+  всей установки); при `No` файл в `run` пропускается с отчётом «пропущено».
+* Max запущен и включён «Блок если Max запущен» → кнопка «Установить» заблокирована, в
+  `run` — проверка **перед каждым файлом** и `break` (остальные файлы без строк отчёта).
+* Исключение на файле → `try/except` вокруг установки одного файла → строка «❌ Ошибка: <e>».
+* Закрытие окна при работающем `InstallWorker` → вопрос «Прервать установку и выйти?» →
+  `terminate()` + `wait()` (файлы могут остаться недокопированными, откатов нет).
+* `_handle_mzp` всегда возвращает `True` → ветка `raise Exception("Ошибка распаковки MZP")`
+  недостижима (мёртвый код); ошибки zip ловит внешний `except`.
+* `save_registry` — неатомарная перезапись, второй экземпляр программы не запрещён.
+* При пустом списке версий `load_versions` показывает модальное `QMessageBox.warning` ещё
+  до показа главного окна.
+
+### 5.6 Найденные баги и пробелы (→ `backlog.md`)
+
+| ID | Суть | Приоритет |
+|---|---|---|
+| B22 | `_handle_mzp`: zip-slip (`extractall` без проверки путей, программа работает под админом); файлы корня архива без `install.ms` попадают в **корень Max**, а не в `scripts`; `_handle_mzp` всегда `True`; `startup` в нижнем регистре | высокий |
+| B23 | `registry.json` пишется без атомарности и блокировки, второй экземпляр программы не запрещён; `clear_logs()` усекает логи при каждом старте (история теряется) | средний |
+| B24 | `.mcr`-обёртка создаётся для любого расширения не из списка, включая `.py` (в Max через `fileIn` не запускается) и `.dlu/.dlt/.flt`; существующий `.mcr` с тем же именем перезаписывается без предупреждения | средний |
+| B25 | `EXCLUDE_KEYWORDS` фильтрует по подстроке всего пути → установки в путях со словами `server`, `network`, `manager`, `utility`, `license` пропускаются молча; обход дисков — только по `force_refresh` | средний |
+| B26 | при прерывании (`Max запущен`) — `break`: оставшиеся файлы без строк отчёта, прогресс не доходит до максимума; отката уже установленного нет | низкий |
+
+Проверено и признано штатным: `.mzp` с `install.ms` (лаунчер + самоудаление), `.mcr` → usermacros,
+`.dll/.dlm` → plugins, `registry.json` (`имя|версия`), «Удалить выбранное» (только запись в
+реестре, файлы на диске остаются), окна «О программе»/«Справка» из `app_meta.py`.
+
+### 5.7 Эскиз контракта `Installer` (для §7 / B15, **без реализации**)
+
+```python
+@dataclass(frozen=True)
+class Target:              # то, что сейчас приходит словарём из MaxDetector
+    version: str           # '2024'
+    root: Path             # C:\Program Files\Autodesk\3ds Max 2024
+    scripts: Path          # root\scripts
+    plugins: Path          # root\plugins
+    usermacros: Path       # %LOCALAPPDATA%\Autodesk\3dsMax\2024 - 64bit\ENU\usermacros
+    startup: Path          # ...\ENU\Scripts\Startup
+    language: str          # 'ENU'
+
+@dataclass(frozen=True)
+class Report:
+    source: Path
+    handler: str           # имя обработчика
+    kind: str              # script | macro | plugin | archive | unknown
+    dest: list[Path]       # куда реально легло (0..N файлов)
+    ok: bool
+    message: str           # причина ошибки / примечание
+    needs_restart: bool    # нужен ли перезапуск Max (Startup-скрипт)
+
+class Installer(Protocol):
+    name: str
+    def can_handle(self, file: Path) -> float: ...        # 0.0 … 1.0 — уверенность
+    def install(self, file: Path, target: Target) -> Report: ...
+```
+
+* **Реестр:** `HANDLERS: list[Installer]` — порядок = приоритет при равной уверенности.
+* **Выбор:** `max(can_handle)`, порог `0.5`; иначе `UnknownInstaller` (только отчёт, ничего не
+  пишет). `can_handle` = расширение (0.5–0.9) + содержимое: `macroScript`/`fileIn` (+0.3),
+  zip-листинг с `scripts/plugins` (+0.4), `install.ms`/`setup.ms` (+0.2); лимит 1.0.
+* **Fallback-цепочка:** если у лучшего `install()` вернул `ok=False`, пробуется следующий
+  кандидат с `confidence ≥ 0.3` (каждый — не больше одного раза, чтобы файл не лёг дважды).
+* **Интеграция:** `InstallWorker.run` (после §7) только собирает файлы → `installer_for(file)`
+  → `install()` → `Report` → строка «Отчёта установки»; `registry.json` пишет сам воркер.
+
+| Обработчик | Расширения / признак | install |
+|---|---|---|
+| `MsInstaller` | `.ms`, `.mse` | копия в `scripts`; `.mcr`-обёртка только для обычных `.ms` (при `macroScript` внутри — не нужна) |
+| `PyInstaller` | `.py` | копия в `scripts` + запуск через Python-хост Max (не `fileIn`) — уточнить на §7 |
+| `McrInstaller` | `.mcr` | копия в `usermacros` |
+| `MzpInstaller` | `.mzp` (zip) | распаковка с проверкой путей (zip-slip), карта папок, `install.ms` → Startup-лаунчер (B22) |
+| `PluginInstaller` | `.dll`, `.dlm` | копия в `plugins` |
+| `DluInstaller` | `.dlu`, `.dlt`, `.flt` | свои папки (уточнить у Заказчика); сейчас уходят в `scripts` — неверно |
+| `DragDropToMaxInstaller` | любой, если Max запущен и выбран режим «в окно Max» | перетаскивание / `IDropTarget` на окно Max |
+| `ScriptManagerInstaller` | `.mzp`, `.ms` при явном выборе | установка штатным ScriptPackager |
+| `UnknownInstaller` (fallback) | — | ничего не пишет: `Report(ok=False, message="нет обработчика")` |

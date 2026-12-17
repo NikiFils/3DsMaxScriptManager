@@ -1,120 +1,93 @@
-# Отчёт — §10: универсальный детект версий 3ds Max (B16)
+# Отчёт §11 — Окружение 3ds Max (B19)
 
-> **Scope Warning:** создано/изменено > 5 файлов: `max_versions.py` (новый), `max_detect.py`,
-> `main.pyw`, `inventory.py`, `memory-bank/` (4 файла + 2 архива), `_exchange/report.md`.
+> **Scope Warning:** изменено/создано > 5 файлов — `environment_scan.py` (новый), `main.pyw`,
+> `memory-bank/` (requirements-audit, backlog, backlog_arch, changelog, changelog_arch,
+> project-map, project-map_arch), `_exchange/report.md`. `old\`, `test\` — не тронуты.
 
 ## 0. Pre-flight
 
-Трассировка: `main.pyw:179–370` `MaxDetector` (`_to_year` :193, `_user_locale_dir` :204,
-`_add_version_from_path` :227, `get_versions` :260: реестр `Autodesk\3dsMax` :268,
-Uninstall :307, обход дисков :348) → перенесено в ядро `max_detect.py` (без Qt);
-`max_detect.py:82` `root_version` (было — только `\d{4}` в имени папки); `main.pyw:712` `self.ver`
-(QComboBox) и `:960–971` `load_versions` (сброс на индекс 0, модальное окно при 0 версий);
-`inventory.py:107` `locale_dir_of` (берёт `usermacros.parent`), `:118` `legacy_user_dir`.
-
-Конфликты: `Target.from_dict` (`installers.py:57`) читает только известные ключи — новые ключи
-версии (`bits`, `internal`, `source`) установку/удаление не ломают. `inventory.locale_dir_of` при
-`usermacros` в `UI\usermacros` дал бы неверную папку локали → порядок источников изменён
-(`startup` → `scripts_user` → `usermacros`), для текущих раскладок результат тот же.
-
-Факты (машина, 17.12.2026): реестр `HKLM\SOFTWARE\Autodesk\3dsMax` — `24.0` (подраздел-заглушка
-`[ACADVERTICALID]-[ACADPRODUCTID]:[ACADLOCALEID]`), `26.0` (`Installdir`/`Location`,
-`DefaultLanguage=ENU`), `WOW6432Node` → `16.0`; `Program Files\Autodesk` — 2014/2022/2024
-(есть `3dsmax.exe`), `Program Files (x86)\Autodesk\3ds Max 2009` — без `3dsmax.exe`; пользовательские
-`2014`, `2014 - 64bit`, `2022 - 64bit`, `2024`, `2024 - 64bit` (локали `CHS/DEU/ENU/FRA/JPN/KOR/PTB`
-+ «ENU — копия»; `3dsmax.ini` — в `2014/2022/2024 - 64bit`). Документация Autodesk (и выдержки в
-поиске): `MAX-1:409\Installdir` — с Max 9, **до 2013 ключ включал код языка** (`:409` ENU,
-`:407` DEU); последняя 32-bit сборка — 2013 (15.0); 2025 = 27.0, 2026 = 28.0; `2012 - 32bit\enu`
-существует; `usermacros` у старых сборок встречается как `…\ENU\UI\usermacros`.
-
-Варианты: (1) оставить детект в `main.pyw` — не тестируется headless без Qt/UAC; (2) **выбран**
-ядро `max_detect.detect_versions` + справочник `max_versions.py` (матрица «внутренний номер ↔ год ↔
-битность ↔ пути»; кандидаты путей перебором существующих: `<год> - 64bit` → `- 32bit` → `<год>` →
-`<внутренний>…`; `usermacros` → `UI\usermacros` → `UI\MacroScripts`), `MaxDetector` — обёртка с
-кэшем; (3) «нестандартные»: (а) показывать с пометкой — путает список и цели установки;
-(б) **выбран** не считать установкой + строка в журнале (как в §14).
+Трассировка: `inventory.py` (скан папок Max — **не** трогаем), `max_detect.py:217-218`
+(`UNINSTALL_KEYS` — образец чтения Uninstall), `compat.py:147` (`read_manifest` —
+`PackageContents.xml`), `main.pyw:559-673` (`setup_ui`, один QVBoxLayout), `main.pyw:541-558`
+(`MainWindow.__init__`), `main.pyw:442-509` (`help_text`).
+Конфликты: окно уже занято (очередь/отчёт/журнал/установленные) → таблица «Окружение» не
+влезает без перестройки → вкладки; `main_layout` стал layout страницы «Скрипты» (прежние
+виджеты — те же атрибуты, поведение не менялось).
+Обоснование: скан окружения — отдельный от `inventory` (там скрипты в папках Max, здесь
+сторонний софт); ловушки — «License Server» есть у BarTender (Seagull) и «MAX» — мессенджер в
+`Program Files\MAX`; поэтому правила по вендору/продукту, а не по слову «max».
+Варианты: (A) только реестр Uninstall; (B) только файловая система; (C) **гибрид: Uninstall +
+известные папки вендоров + `ApplicationPlugins`**; (D) WMI `Win32_Product`/PowerShell.
+**Выбран C**: версии продукта из реестра/манифеста + версии Max из папок (`V-Ray\3ds Max 2024`),
+источник виден у каждого поля, источники подменяются в тестах; D отклонён (медленно, трогает MSI).
 
 ## 1. Что изменено
 
-* `max_versions.py` (новый, 251 стр., без Qt): матрица `VersionInfo`/`KNOWN_VERSIONS` — 21 строка
-  (9.0→«9», 10.0→2008, 11.0→2009, 12.0→2010 … 15.0→2013, 16.0→2014 … 24.0→2022, 25.0→2023,
-  26.0→2024, 27.0→2025, 28.0→2026, 29.0→2027) с основанием: **машина** (16.0/24.0/26.0),
-  **документация** (9.0–15.0, 27.0, 28.0), **формула** (+1998: 17.0–23.0, 25.0, 29.0); битность
-  (32/64 до 2013, 64 с 2014); `internal_to_year`, `year_to_internal`, `bits_for`,
-  `bits_from_paths`/`bits_from_name`, `is_locale_dir_name` (три буквы, регистр не важен),
-  `LCID_LOCALES`/`locale_from_registry_subkey`, `user_folder_names`/`user_base_candidates`.
-* `max_detect.py` (173 → 642 стр.): `detect_versions`, `registry_candidates`, `pick_location`,
-  `user_locale_dir`, `user_subpaths`, `build_version_entry`, `app_plugin_packages`,
-  `version_from_text`, `root_version` (понимает `3ds Max 9`); реестр `Autodesk\3dsMax`,
-  `3dsMaxDesign`, `WOW6432Node`, `Uninstall`; `MAX-n:409`; «нестандартные» — пропуск + строка в журнале.
-* `main.pyw` (1110 → 1037 стр.): `MaxDetector.get_versions` → `max_detect.detect_versions` (кэш),
-  `_add_version_from_path`/старый разбор реестра и Uninstall удалены (`winreg`/`re` больше не
-  импортируются); UI — `load_versions(force_refresh, interactive)`, `_version_label`,
-  `_selection_index`, `_remember_version_selection`, `NO_MAX_MESSAGE`/`NO_MAX_DETAIL`,
-  `load_selected_version`/`save_selected_version` (`version_selection.json`), справка.
-* `inventory.py` (366 → 372 стр.): `locale_dir_of` (порядок `startup` → `scripts_user` →
-  `usermacros`), скан `usermacros` по фактическому пути из детекта.
-* Память: `requirements-audit.md` §5.12 (+ §5.1); `backlog.md` — B16 закрыта (строка дословно →
-  `backlog_arch.md`); `changelog.md` — запись §10, §8 → `changelog_arch.md`; `project-map.md`,
-  `project-map_arch.md` (дерево папок и подробности §4).
+| Файл | Что |
+|---|---|
+| `environment_scan.py` (новый, 684 стр., без Qt) | `classify(text)` (вендор/тип/продукт или `None`) + `RULES` (патчи `SP5`/`Service Pack`/`Hotfix`/`Update N`; `BASE_MAX_RE` отсеивает саму Max; `max_years`), `EnvComponent` (`name/vendor/kind/versions/max_versions/paths/sources/display_names` + `kind_label/version/max_version/path/source`), `_Collector` (один продукт = одна строка), `read_uninstall_entries`, `VENDOR_DIRS`, `package_roots`, `scan_environment(entries, env, package_roots_override, vendor_dirs, log)`, `summary/summary_line`, `format_report`, `to_json`, `write_report` |
+| `main.pyw` (1037 → 1143 стр.) | `QTabWidget`: «📦 Скрипты» (весь прежний UI) + «🌍 Окружение Max» (`ENV_COLUMNS`, `env_summary`, `env_table` 7 колонок, `btn_env_refresh`, `btn_env_export`, `refresh_environment_table`, `export_environment_report`); скан при старте; справка — раздел про вкладку |
+| `memory-bank/` | `requirements-audit.md` §5.13 + §2 (треб. 6 — закрыто); `backlog.md` — B19 закрыта (дословно в `backlog_arch.md`); `changelog.md` — запись §11, §9 и §14 дословно в `changelog_arch.md`; `project-map.md` — `environment_scan.py`, вкладки (подробности §4 → `project-map_arch.md`) |
 
 ## 2. Почему так
 
-Матрица — таблица соответствий, а не список лет: неизвестная версия получает год из имени
-папки/`DisplayName`, пути — современную схему (fallback), основание каждой строки помечено.
-Детект — в `max_detect` (без Qt): проверяется headless без UAC; `MaxDetector` — кэш для UI.
-Пути пользователя — перебор кандидатов по факту наличия (`3dsmax.ini` — приоритет): понимаются и
-старые (`- 32bit`, `UI\usermacros`, `enu` строчная), и новые схемы без списка годов.
-`MAX-n:409`: `Installdir` ищется в любом подразделе ключа версии (`MAX-*` первыми) — до 2013 в
-имени был код языка (`MAX-1:407` = DEU), а на машине у `24.0` — заглушка
-`[ACADVERTICALID]-…:[ACADLOCALEID]`. «Нестандартные» без `3dsmax.exe` — не установка (иначе
-становятся целью установки), только строка в журнале. Выбор версии — в `version_selection.json`
-(обновление списка и перезапуск не сбрасывают); модальное окно при 0 версий — только по кнопке.
+* **Три источника, один продукт — одна строка.** Uninstall даёт версии, но не даёт версий Max;
+  папки вендоров дают версии Max (`3ds Max 2024`), но не версии; `ApplicationPlugins` дают
+  `AppVersion` + `SeriesMin/Max` из манифеста. Слияние по `(тип, продукт)` — иначе V-Ray был бы
+  тремя строками; путь из `DisplayIcon\…\uninstall` отброшен (это не место установки).
+* **Неизвестное не выдумываем.** 559 из 599 записей Uninstall — посторонний софт; в список
+  попадает только сматчившееся правилами, исключение — незнакомый пакет из
+  `ApplicationPlugins` (место заведомо относится к Max → тип «пакет»).
+* **Вкладка, а не пункт меню.** Окно 1100×900 уже занято: очередь, отчёт, журнал, таблица
+  установленных; вкладка не ломает сценарий установки и даёт таблице место.
+* **Экспорт одной кнопкой** (`txt`/`json` по фильтру диалога) — для переноса на другой ПК и
+  оценки чужого компьютера; ошибка записи → предупреждение + строка в «Журнал», не исключение.
+* `APP_VERSION` не менялась (`1.0`); скан — только чтение (ни установок, ни изменений).
 
 ## 3. Как проверено
 
-* Headless `test\_check10.py` (`py -3 -B`) — **72/72**: матрица (переводы 9.0→«9» … 29.0→2027,
-  формула, битность, `MAX-1:407`→DEU, «ENU — копия», кандидаты папок); `pick_location` (значения
-  ключа, `MAX-*` первыми, заглушка 24.0, `InstallDir`/`English`); детект на temp-дереве: 6 версий
-  2025…2012 (2025 без папок → ENU; 2022 с `enu` строчной; 2012 — 32-bit, DEU, `UI\usermacros`;
-  дубль registry+Uninstall; `3ds Max 2009` без exe — пропуск; 1 версия), обход дисков — 7 установок
-  включая `3ds Max 9` (год из имени, 64-bit по пути), SDK отсеян; пакеты `ApplicationPlugins` в
-  журнал; живой детект — **2024, 2022, 2014** (ENU, 64-bit, `C:\Program Files\Autodesk\…`).
-* Smoke UI offscreen `test\_smoke10.py` — **20/20**: комбобокс = 3 версии новые сверху, подписи
-  `3ds Max 2024 (ENU)`; выбор пишется в `version_selection.json`; `load_versions()` не сбрасывает
-  выбор (2022); восстановление из файла после сброса; подпись 32-bit `3ds Max 2012 (DEU, 32-bit)`;
-  `_selection_index` (версия+путь → версия → 0); 0 версий — `NO_MAX_MESSAGE`, кнопка «Установить»
-  выключена; возврат версий; тексты «О программе»/«Справка». Журнал: `📦 Пакеты ApplicationPlugins:
-  …ProgramData… — 16`, `…\AppData\Roaming\… — 1`, `🎯 Детект 3ds Max: версий — 3 (2024, 2022, 2014)`.
-  Временные файлы удалены; `old\`, `test\`, `OUT\`, `GitHub\`, `screenshots\` не менялись.
+* Аудит машины Заказчика (чтение): Uninstall — 599 записей, 40 совпадений; `Program Files\
+  Autodesk` — 2014/2022/2024 + Maya2024/Composite2014; `ApplicationPlugins` — 16 в ProgramData
+  (манифесты читаются: MAXtoA_2024 5.6.2.0, VRay3dsMax2024 6.10.06, CivilView 1.2.0.0,
+  Advanced Modeling 1.3.0.329, Retopology 1.3.0.935, Curlipse 1.0.33 × 11) + 1 в %APPDATA%.
+* **Живой скан:** 28 компонентов — рендер 3 (V-Ray 4.10.02/6.10.06 — 2014/2022/2024, Chaos
+  Vantage 2.7.0, MAXtoA 5.0.0.93 + 5.6.2.0), плагин 11 (Chaos Scatter, CivilView, Advanced
+  Modeling, Retopology, Curlipse 2014–2024, Relink Bitmaps, nPower/PowerTranslators, Polygon
+  Cruncher, ColorCorrect, Populate Data, Scene Converter), мост 7 (Chaos Cosmos, HDR Light
+  Studio, Substance 3D for 3ds Max 2022, DirectConnect, Revit Interoperability, Inventor Server
+  Engine, Interoperability Engine Manager), софт 5 (Chaos License Server, Unified Login,
+  Backburner, Megarender, Substance 3D Painter), патч 2 (3ds Max 2014 SP5/SP6). Не попали:
+  сама 3ds Max, Photoshop, Adobe Bridge, Maya, Cinema 4D, Composite, Material Library,
+  Seagull License Server.
+* headless `test\_check11.py` — **106/106**; smoke UI offscreen `test\_smoke11.py` — **58/58**
+  (вкладки, 7 колонок, обновление, экспорт json/txt/без расширения/отмена/ошибка записи,
+  справка и «О программе», прежние виджеты, установка `.ms` и реестр, `APP_VERSION` = 1.0).
+  Временные файлы удалены.
+* Чек-лист интерфейса: «О программе»/«Справка» открываются из меню (`F1`), версии — из
+  `app_meta.py`, строка версии не менялась.
+* Память: `backlog.md` 5.9 КБ (≤ 8), `changelog.md` 11.4 КБ (≤ 12), `project-map.md` 12.0 КБ (≤ 12).
 
 ## 4. Ручная проверка
 
-1. `py -3 main.pyw`: в «Версия 3ds Max» — 2024 / 2022 / 2014 (новые сверху); выбрать 2022 → нажать
-   «Обновить список версий» → выбор остался 2022; перезапустить программу → снова выбран 2022.
-2. «Обновить список версий»: в `install_log.txt` — «🔎 Обход дисков: …», «📦 Пакеты
-   ApplicationPlugins: …», «🎯 Детект 3ds Max: версий — 3 (2024, 2022, 2014)».
-3. На ПК с другим количеством версий (1/5) — в списке ровно найденные, установка/удаление/скан
-   работают как раньше.
-4. 0 версий: в комбобоксе «❌ 3ds Max не найден — нажмите «Обновить список версий»», кнопка
-   «Установить» выключена; по кнопке — окно с пояснением.
+1. `py -3 main.pyw` → UAC → окно; вкладка «🌍 Окружение Max»: 28 строк, сводка «Компонентов: 28
+   (рендер: 3, плагин: 11, мост: 7, софт: 5, патч: 2)».
+2. «🔄 Обновить окружение» — строка в «Журнале»; «💾 Экспорт отчёта» → `environment_report.txt`
+   или `.json` (открыть: раздел «== РЕНДЕР», V-Ray/MAXtoA, «== ПАТЧ» SP5/SP6).
+3. Вкладка «📦 Скрипты» — установка/удаление/таблицы как раньше.
+4. `py -3 -c "import environment_scan as es; print(es.summary_line(es.scan_environment()))"`.
 
 ## 5. Не делалось / осталось
 
-* Живых установок Max до 2013 и 2025+ на машине нет: старые/новые схемы покрыты документацией
-  Autodesk (`MAX-1:<LCID>`, `2012 - 32bit`, `MAX-1:409` с Max 9) и temp-деревом тестов; в матрице
-  это помечено (`evidence`), не выдано за факт.
-* `Autodesk\3dsMaxDesign` (3ds Max Design 2010–2015) добавлен в источники реестра, но на машине
-  не проверялся — продукт не установлен.
-* Скриншоты не делались (`screenshots\` не наполняется); B28 (`.dlo/.dlr/.dle/.dla/.gup`) не трогалась.
-* `APP_VERSION` не менялся (`1.0`); рекомендация: `APP_VERSION 1.0 → 1.1` (универсальный детект
-  версий, сохранение выбора версии) — правку делает Заказчик.
-* Живой запуск окна под UAC (п. 4.1–4.4) — по ограничению задачи не выполнялся, покрыт offscreen-smoke.
+* Вендоры вне `RULES` (новый продукт = строка в таблице правил; чужой вендор из папки не
+  показывается); версии продукта у папок без реестра/манифеста не определяются; «годы Max» из
+  имени — эвристика (`PowerTranslators_2021` → 2021).
+* Скриншоты вкладки в `screenshots\` не делались (папка пустая).
+* B28 (`.dlo/.dlr/.dle/.dla/.gup`) и B27 (`.py` в Max) не трогались; B18, B20 — в очереди.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: max_versions.py (new), max_detect.py, main.pyw, inventory.py, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md
-VALIDATION: test\_check10.py 72/72; test\_smoke10.py 20/20 (offscreen); живой детект 2024/2022/2014 (ENU, 64-bit); временные файлы удалены; лимиты памяти соблюдены; git status чистый
-NEXT_ACTION: проверьте вручную по §4 (комбобокс версий, сохранение выбора, «Обновить список версий» с логом) и при необходимости обновите APP_VERSION (рекомендация: 1.0 → 1.1)
+CHANGED_FILES: environment_scan.py (новый), main.pyw, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md
+VALIDATION: _check11.py 106/106; _smoke11.py 58/58; живой скан 28 компонентов; лимиты памяти соблюдены; временные файлы удалены
+NEXT_ACTION: Заказчик проверяет вкладку «Окружение Max» живым запуском (`py -3 main.pyw`); при необходимости новых вендоров — строка в `RULES` (`environment_scan.py`)
 ---END---
 

@@ -24,7 +24,7 @@
 | 3 | Поддержка всех версий 3ds Max | **частично** | версия берётся из реестра/папки (`\d{4}`), константы-ограничения нет; но нет матрицы поддерживаемых версий, не разобраны старые схемы путей (до 2013) и новые ключи (`MAX-1:409 …`), язык — по самой свежей папке (`mtime`); на реальных установках не проверялось (B12) |
 | 4 | Скан установленного Max (скрипты/плагины/патчи); список версий и что установлено на каждой | **частично** | список версий и выбор есть (`MaxDetector`, QComboBox); «установлено» = только `registry.json` программы; сканирования `scripts/plugins/usermacros/Scripts\Startup` и патчей/обновлений Max — **нет** |
 | 5 | Анализ сцены `.max`: нужные плагины/патчи, «нужно сцене vs стоит у нас» | **нет** | упоминаний `.max` в коде нет |
-| 6 | Скан окружения Max: рендеры (V-Ray, Corona, Vantage), плагины, мосты, вспомогательный софт, патчи | **нет** | есть только `EXCLUDE_KEYWORDS` при поиске Max |
+| 6 | Скан окружения Max: рендеры (V-Ray, Corona, Vantage), плагины, мосты, вспомогательный софт, патчи | **закрыто (§11, B19)** | `environment_scan.py`: реестр Uninstall + папки вендоров + `ApplicationPlugins`, вкладка «Окружение Max», экспорт txt/json — см. §5.13 |
 | 7 | Оценка системы под версию Max и под конкретную сцену | **нет** | из «системного» — `is_max_running` и список дисков (`GetLogicalDrives`) |
 
 **Резюме:** есть каркас деплойера (детект версий, 4 способа установки, реестр, GUI, окна
@@ -478,3 +478,84 @@ class Installer(Protocol):
   по документации («prior to 2013 the registry key included a language code»).
 * **Проверено:** headless `test\_check10.py` — **72/72**; smoke UI offscreen `test\_smoke10.py` —
   **20/20**; живой детект — 2024/2022/2014 (ENU, 64-bit). Временные файлы удалены.
+
+### 5.13 Окружение 3ds Max — рендеры, плагины, мосты, софт, патчи (§11, B19, 17.12.2026)
+
+**Граница задачи.** Это не скан установленных скриптов в папках Max (он в `inventory.py`, §5.9) —
+это обзор стороннего ПО «вокруг» Max для переноса на другой компьютер и оценки чужого ПК.
+
+**Аудит источников (только чтение, машина Заказчика, 17.12.2026).**
+
+| Источник | Что даёт | Что не даёт |
+|---|---|---|
+| Реестр `Uninstall` (HKLM + WOW6432Node, 599 записей): `DisplayName`, `DisplayVersion`, `InstallLocation`, `DisplayIcon` | V-Ray 2014/2022/2024 (4.10.02 / 6.10.06.00001 / 6.10.06.00000), Chaos Vantage 2.7.0, Scatter 2.6.0 (2022/2024), Cosmos 2025.1.8, License Server 6.2.0, Unified Login 2023.1.18, MAXtoA 5.0.0.93 (2022) и 5.6.2.0 (2024), Substance 3D for 3ds Max 2022 (2.4.5), Curlipse 1.0.33.23, Relink Bitmaps 2.10, nPower Max 2014 / PowerTranslators 2021, ColorCorrect 3.4, Megarender 4.0.0, Backburner 14, DirectConnect / Revit Interoperability / Inventor Server Engine, 3ds Max 2014 SP5 (16.5.277.0) и SP6 (16.6.556.0) | часть записей без `InstallLocation` (путь = `DisplayIcon`, у V-Ray это `…\uninstall\Uninstall.exe` — не место установки); у части продуктов версия — внутренний номер Max; 599 записей — нужен фильтр, иначе в список лезут Photoshop, Maya, Cinema 4D, «MAX»-мессенджер, Seagull License Server (BarTender) |
+| Папки вендоров (`Program Files\Chaos Group\V-Ray\3ds Max 2014/2022/2024`, `…\Scatter\3ds Max 2024`, `Chaos\Vantage`, `Chaos\Cosmos`, `Chaos\VRLService`, `Chaos\UnifiedLogin`, `Lightmap\HDR Light Studio`, `Adobe\Adobe Substance 3D Painter`) | для какой версии Max стоит продукт (подпапки `3ds Max 20XX`), путь установки | версии продукта (номеров в папке нет) |
+| `ApplicationPlugins` (`ProgramData` — 16 пакетов, `%APPDATA%` — 1; `PackageContents.xml`) | имя пакета, `AppVersion`, `SeriesMin`/`SeriesMax` (MAXtoA_2024 5.6.2.0, VRay3dsMax2024 6.10.06, CivilView 1.2.0.0, Advanced Modeling 1.3.0.329, Retopology 1.3.0.935, Curlipse 1.0.33 × 11, Scene Converter без манифеста) | `Program Files\Autodesk\ApplicationPlugins` на машине нет |
+
+**Варианты подхода (сравнение до кода).**
+
+| | Подход | Плюсы | Минусы | Решение |
+|---|---|---|---|---|
+| A | только реестр `Uninstall` | один источник, быстро, версии есть | теряет версии Max у продуктов без года в имени; не видно пакетов без записи в Uninstall | отклонён как единственный |
+| B | только файловая система (`Program Files`, `ProgramData`…) | работает без реестра, видны подпапки версий Max | нет версий продукта, много шума и ложных совпадений по имени | отклонён как единственный |
+| C | **гибрид: реестр `Uninstall` + известные папки вендоров + `ApplicationPlugins`**, один продукт — одна строка, источники объединяются | версии из реестра и манифестов + версии Max из папок, честный источник у каждого поля; легко тестируется подменой источников | нужно поддерживать таблицу правил `RULES`/`VENDOR_DIRS` | **выбран** |
+| D | WMI `Win32_Product` / PowerShell `Get-Package` | «официальный» список пакетов | `Win32_Product` запускает проверку/переустановку MSI и медленный; PowerShell — внешний процесс и зависимость от окружения | отказ |
+
+**Модуль (`environment_scan.py`, 684 стр., без Qt).** `classify(text) -> Match|None` — таблица
+`RULES` (вендор + тип + продукт), имя нормализуется (`\ / - _` → пробел, нижний регистр);
+патчи (`SP5`, `Service Pack`, `Hotfix`, `Update N` + упоминание 3ds Max) распознаются раньше
+правил; сама 3ds Max отсеивается (`BASE_MAX_RE`), посторонний софт не попадает — правила не
+ищут слово «max» само по себе (мессенджер «MAX» из `Program Files\MAX`, Adobe Bridge, Seagull
+License Server, Maya, Cinema 4D — мимо). `EnvComponent`: `name`, `vendor`, `kind`
+(render/plugin/bridge/software/patch/package), `versions`, `max_versions`, `paths`, `sources`,
+`display_names` + свойства `kind_label`, `version`, `max_version`, `path`, `source`.
+`scan_environment(entries, env, package_roots_override, vendor_dirs, log)` — источники можно
+подменить (temp-дерево, словарь переменных окружения) для headless-тестов; `read_uninstall_entries`,
+`VENDOR_DIRS`, `package_roots`; `summary`/`summary_line`, `format_report` (txt), `to_json`,
+`write_report(path, fmt)`. Скан только читает; путь `DisplayIcon\…\uninstall` не берётся; битый
+манифест, файл вместо папки, отсутствие ветки реестра — не ошибка.
+
+**Покрытие (правила).** Рендеры: V-Ray, Corona, Chaos Vantage, MAXtoA/Arnold, Redshift, Octane,
+FStorm. Плагины: Chaos Scatter, Phoenix FD, iToo (Forest Pack/RailClone), Ornatrix/Ephere,
+Thinkbox (Krakatoa/Frost/Stoke), CivilView, Retopology Tools, Advanced Modeling Tools, Scene
+Converter, Populate Data, Curlipse, Relink Bitmaps, nPower/PowerTranslators, Polygon Cruncher,
+ColorCorrect. Мосты: Chaos Cosmos, Substance 3D for 3ds Max, Quixel Bridge, HDR Light Studio,
+DirectConnect, Revit Interoperability, Inventor Server Engine, Interoperability Engine Manager.
+Софт: Chaos License Server (+VRLService), Chaos Unified Login, Backburner, Deadline, Megarender,
+Substance 3D Painter. Патчи: SP/hotfix/update для 3ds Max. Пакеты: `ApplicationPlugins` без
+знакомого вендора — тип «пакет» (место заведомо относится к Max). Неизвестные имена из Uninstall
+и папок **не показываются** — не выдумываем (обоснование: 559 из 599 записей реестра — не
+окружение Max).
+
+**Что реально нашлось на машине (17.12.2026):** 28 компонентов — рендер 3 (V-Ray 4.10.02 /
+6.10.06 для 2014/2022/2024, Chaos Vantage 2.7.0, MAXtoA 5.0.0.93 + 5.6.2.0 для 2022/2024),
+плагин 11 (Chaos Scatter, CivilView, Advanced Modeling, Retopology, Curlipse 2014–2024, Relink
+Bitmaps, nPower/PowerTranslators, Polygon Cruncher, ColorCorrect, Populate Data, Scene Converter),
+мост 7 (Chaos Cosmos, HDR Light Studio, Substance 3D for 3ds Max 2022, DirectConnect, Revit
+Interoperability, Inventor Server Engine, Interoperability Engine Manager), софт 5 (Chaos License
+Server, Unified Login, Backburner, Megarender, Substance 3D Painter 9.1.2), патч 2 (3ds Max 2014
+SP5/SP6). Не попали (и правильно): сама 3ds Max 2014/2022/2024, Autodesk Composite 2014, Maya2024,
+Maxon Cinema 4D, Material Library, Identity Manager, Essential Skills Movies, Adobe-приложения,
+Seagull License Server.
+
+**UI (`main.pyw`, 1037 → 1143 стр.).** `QTabWidget`: «📦 Скрипты» — весь прежний интерфейс без
+изменений (установка, удаление, таблицы, журнал) и «🌍 Окружение Max» — сводка, таблица из 7
+колонок (Имя / Тип / Вендор / Версия / 3ds Max / Путь / Источник), «🔄 Обновить окружение»,
+«💾 Экспорт отчёта (txt/json)» (расширение по фильтру диалога, ошибка записи → предупреждение +
+строка в журнал); скан выполняется при запуске и по кнопке. Справка дополнена разделом о вкладке.
+Почему вкладка, а не пункт меню: таблица на 28+ строк не помещается в уже занятое окно
+(очередь, отчёт, журнал, установленные), а вкладка не ломает существующий сценарий установки.
+
+**Проверено (§11).** headless `test\_check11.py` — **106/106** (28 положительных + 13 патчей,
+18 отрицательных имён, `max_years`, temp-дерево: слияние трёх источников, патч, незнакомый и
+битый пакет, пустой случай, файл вместо папки, «скан не меняет temp-дерево», отчёты txt/json,
+живой скан 28, модуль без Qt); smoke UI offscreen `test\_smoke11.py` — **58/58** (2 вкладки,
+7 колонок, обновление, экспорт json/txt/без расширения/отмена/ошибка записи, справка и «О
+Программе» из `app_meta`, все прежние виджеты на месте, установка `.ms` и `registry_store`
+работают, `APP_VERSION` = 1.0). Временные файлы удалены.
+
+**Не покрыто / осталось:** вендоры вне `RULES` (новый продукт = одна строка в таблице правил;
+неизвестный вендор из чужой папки не показывается); версии продукта у папок без реестра/манифеста
+не определяются; `DisplayIcon`-путь у части записей условен; «годы Max» из имени — эвристика
+(напр. `PowerTranslators_2021` даёт 2021); `.py` в Max (B27) и расширения плагинов (B28) не
+трогались; скриншоты вкладки не делались (`screenshots\`).

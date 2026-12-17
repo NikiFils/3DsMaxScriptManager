@@ -190,3 +190,20 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 └─ OUT\, GitHub\            пустые (не наполнять): сборка .exe и выкладка, в .gitignore
 ```
 
+## §4 Подробности модулей §8–§14 (перенесено 17.12.2026, задача §11)
+
+Дословно из `project-map.md` §4 перед сокращением до лимита 12 КБ:
+
+| Файл | Назначение |
+|---|---|
+| `main.pyw` | деплойер + окна «О программе»/«Справка»; §8 — реестр `registry_store`, `paths=dest`, `verify_install`, таблица «Источник», удаление; §9 — `QUEUE_EXTENSIONS`, флажок совместимости, кнопка перетаскивания; §14 — лок одного экземпляра до UAC (`_INSTANCE_LOCK`), `start_log_session` (логи через `log_manager`), `_abort_for_running_max` (B26); §10 — `MaxDetector` → `max_detect.detect_versions` (кэш), `load_versions`: все версии новые сверху, выбор в `version_selection.json`, 0 версий — сообщение; история §3–§10 — `project-map_arch.md` §4 |
+| `installers.py` | `Installer` (`can_handle`/`install`/`uninstall`), `Target`, `Report`, `InstallRecord`, 6 обработчиков + `UnknownInstaller`, `HANDLERS`, `install_file`/`uninstall_record`, `verify_install`, защита путей; §9 — `DluInstaller`, `choose_package_root`; без Qt |
+| `compat.py` | §9: `find_manifest`/`read_manifest` (`SeriesMin`/`SeriesMax`), `script_hint` (`.ms/.mse`), `check(file, version) -> CompatVerdict` (`level`/`message`/`source`/`log_line`); предупреждение, не запрет; без Qt |
+| `maxdrop.py` | §9: аудит drag-and-drop (докстринг), `prepare_drop_folder`/`DropPrep`, `DROP_EXTS`, `%LOCALAPPDATA%\AutoDeploy\DropToMax`; без Qt |
+| `registry_store.py` | §8: `load`/`save` (атомарно), `normalize_entry` (`path` → `paths`/`origin`), `add(paths=...)`, `remove`, `is_installed`, `remove_keys_for_paths`, `registry_paths`; без Qt |
+| `inventory.py` | §8 (B17): `Component`, `KIND_LABELS`, `scan_installed`/`scan_target`/`scan_packages`, `find_by_name`, `remove_foreign`, `RemovalResult`; скан верхнего уровня папок Max, своё / «вне программы»; §10 — `locale_dir_of`, `usermacros` по пути из детекта; без Qt |
+| `max_detect.py` | §14 (B25): `EXCLUDE_KEYWORDS`, `is_excluded_name`, `is_valid_max_root`, `drives`, `search_roots`, `root_version`, `discover_roots` (лог обхода); §10 (B16): `detect_versions` — реестр, `MAX-n:409`, обход дисков, пользовательские папки, локали, 32/64-bit, пакеты `ApplicationPlugins`; без Qt |
+| `max_versions.py` | §10 (B16): матрица версий «внутренний номер ↔ год ↔ битность ↔ пути» (`KNOWN_VERSIONS` 9.0/9 … 29.0/2027, основание: машина/документация/формула), переводы номер↔год, битность, локали (LCID), кандидаты путей; без Qt |
+| `single_instance.py` | §14: лок одного экземпляра — именованный мьютекс `CreateMutexW` (ctypes), `SingleInstanceLock` (`acquire`/`release`), `default_name(APP_CODE)`, `show_already_running(title)`; без Qt |
+| `log_manager.py` | §14: `data_dir()` (`3DSM_DATA_DIR` / `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append`, `rotate` (1 МиБ × 3), `session_marker`/`append_marker`; без Qt |
+

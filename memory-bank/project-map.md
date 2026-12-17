@@ -20,12 +20,13 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 3ds Max (`max_versions.py` + `max_detect.detect_versions`): любой компьютер, любое количество
 версий, старые (до 2013) и новые (2025+), 32/64-bit, локали, `MAX-n:409`, «нестандартные» без
 `3dsmax.exe` — не установка; в UI выбор версии сохраняется (`version_selection.json`).
+С §11 — скан окружения Max (`environment_scan.py`, B19) и вкладка «🌍 Окружение Max».
 
-**Разделение «код» / «контент» / «архив»:** код — `main.pyw` (1037 стр.), `installers.py`
-(936), `max_detect.py` (642), `inventory.py` (372), `compat.py` (284), `max_versions.py` (251),
-`registry_store.py` (174), `single_instance.py` (112), `log_manager.py` (103), `maxdrop.py` (92),
-`app_meta.py`, `templates\*.py`; контент — только `test\_скрипты на тест\` (4 файла);
-архив — `old\` — **только чтение** (`.clinerules\workflow.md`).
+**Разделение «код» / «контент» / «архив»:** код — `main.pyw` (1143 стр.), `installers.py`
+(936), `environment_scan.py` (684), `max_detect.py` (642), `inventory.py` (372), `compat.py`
+(284), `max_versions.py` (251), `registry_store.py` (174), `single_instance.py` (112),
+`log_manager.py` (103), `maxdrop.py` (92), `app_meta.py`, `templates\*.py`; контент — только
+`test\_скрипты на тест\` (4 файла); архив — `old\` — **только чтение** (`.clinerules\workflow.md`).
 
 ## 2. Точка входа и запуск
 
@@ -34,7 +35,7 @@ Max в реестре Windows и раскладывает `*.ms/.mcr/.mzp/.py/.d
 | Название | 3ds Max Script Manager, код `3DSM` (`app_meta.py`) |
 | Автор | NikiFils |
 | Версия | `1.0` (меняет только Заказчик) |
-| Точка входа | `main.pyw` (1037 стр.) + ядро без Qt: `installers.py` 936, `max_detect.py` 642, `inventory.py` 372, `compat.py` 284, `max_versions.py` 251, `registry_store.py` 174, `single_instance.py` 112, `log_manager.py` 103, `maxdrop.py` 92 |
+| Точка входа | `main.pyw` (1143 стр.) + ядро без Qt: `installers.py` 936, `environment_scan.py` 684, `max_detect.py` 642, `inventory.py` 372, `compat.py` 284, `max_versions.py` 251, `registry_store.py` 174, `single_instance.py` 112, `log_manager.py` 103, `maxdrop.py` 92 |
 | Интерпретатор | основной **Python 3.15.2 — `py -3`**; резерв 3.14.6 — `py -3.14` (§5) |
 | Команда запуска | **`py -3 main.pyw`** (`PySide6 6.12.1` + `psutil 7.2.2`); `run_as_admin()` — после проверок |
 | Зависимости | `requirements.txt`: `PySide6>=6.6`, `psutil>=5.9` (§3) |
@@ -55,23 +56,24 @@ old\ и test\_скрипты на тест\ — только чтение; OUT\,
 
 | Файл | Назначение | Кто меняет |
 |---|---|---|
-| `main.pyw` | деплойер + окна «О программе»/«Справка»; §8 — реестр `registry_store`, `paths=dest`, `verify_install`, таблица «Источник», удаление; §9 — `QUEUE_EXTENSIONS`, флажок совместимости, кнопка перетаскивания; §14 — лок одного экземпляра до UAC (`_INSTANCE_LOCK`), `start_log_session` (логи через `log_manager`), `_abort_for_running_max` (B26); §10 — `MaxDetector` → `max_detect.detect_versions` (кэш), `load_versions`: все версии новые сверху, выбор в `version_selection.json`, 0 версий — сообщение; история §3–§10 — `project-map_arch.md` §4 | Cline (по задаче) |
-| `installers.py` | `Installer` (`can_handle`/`install`/`uninstall`), `Target`, `Report`, `InstallRecord`, 6 обработчиков + `UnknownInstaller`, `HANDLERS`, `install_file`/`uninstall_record`, `verify_install`, защита путей; §9 — `DluInstaller`, `choose_package_root`; без Qt | Cline (по задаче) |
-| `compat.py` | §9: `find_manifest`/`read_manifest` (`SeriesMin`/`SeriesMax`), `script_hint` (`.ms/.mse`), `check(file, version) -> CompatVerdict` (`level`/`message`/`source`/`log_line`); предупреждение, не запрет; без Qt | Cline (по задаче) |
-| `maxdrop.py` | §9: аудит drag-and-drop (докстринг), `prepare_drop_folder`/`DropPrep`, `DROP_EXTS`, `%LOCALAPPDATA%\AutoDeploy\DropToMax`; без Qt | Cline (по задаче) |
-| `registry_store.py` | §8: `load`/`save` (атомарно), `normalize_entry` (`path` → `paths`/`origin`), `add(paths=...)`, `remove`, `is_installed`, `remove_keys_for_paths`, `registry_paths`; без Qt | Cline (по задаче) |
-| `inventory.py` | §8 (B17): `Component`, `KIND_LABELS`, `scan_installed`/`scan_target`/`scan_packages`, `find_by_name`, `remove_foreign`, `RemovalResult`; скан верхнего уровня папок Max, своё / «вне программы»; §10 — `locale_dir_of`, `usermacros` по пути из детекта (подробно — `project-map_arch.md` §4); без Qt | Cline (по задаче) |
-| `max_detect.py` | §14 (B25): `EXCLUDE_KEYWORDS`, `is_excluded_name`, `is_valid_max_root`, `drives`, `search_roots`, `root_version`, `discover_roots` (лог обхода); §10 (B16): `detect_versions` — реестр, `MAX-n:409`, обход дисков, пользовательские папки, локали, 32/64-bit, пакеты `ApplicationPlugins`; без Qt (подробно — `project-map_arch.md` §4) | Cline (по задаче) |
-| `max_versions.py` | §10 (B16): матрица версий «внутренний номер ↔ год ↔ битность ↔ пути» (`KNOWN_VERSIONS` 9.0/9 … 29.0/2027, основание: машина/документация/формула), переводы номер↔год, битность, локали (LCID), кандидаты путей; без Qt (подробно — `project-map_arch.md` §4) | Cline (по задаче) |
-| `single_instance.py` | §14: лок одного экземпляра — именованный мьютекс `CreateMutexW` (ctypes), `SingleInstanceLock` (`acquire`/`release`), `default_name(APP_CODE)`, `show_already_running(title)`; без Qt | Cline (по задаче) |
-| `log_manager.py` | §14: `data_dir()` (`3DSM_DATA_DIR` / `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append`, `rotate` (1 МиБ × 3), `session_marker`/`append_marker`; без Qt | Cline (по задаче) |
+| `main.pyw` | деплойер + окна «О программе»/«Справка»; §8–§14 — удаление, совместимость, перетаскивание, лок экземпляра, логи, `MaxDetector` → `max_detect.detect_versions`; §11 — `QTabWidget`: вкладка «📦 Скрипты» (весь прежний UI) и «🌍 Окружение Max» (`ENV_COLUMNS`, `env_table`, `env_summary`, `refresh_environment_table`, `export_environment_report`); подробности §8–§14 — `project-map_arch.md` §4 | Cline (по задаче) |
+| `environment_scan.py` | §11 (B19): `classify`/`RULES` (вендор + тип + продукт), `max_years`, `EnvComponent`, `_Collector`, `read_uninstall_entries`, `VENDOR_DIRS`, `package_roots`, `scan_environment`, `summary`/`summary_line`, `format_report`/`to_json`/`write_report`; без Qt | Cline (по задаче) |
+| `installers.py` | `Installer` (`can_handle`/`install`/`uninstall`), `Target`, `Report`, `InstallRecord`, обработчики + `UnknownInstaller`, `HANDLERS`, `install_file`/`uninstall_record`, `verify_install`, защита путей, `DluInstaller`; без Qt | Cline (по задаче) |
+| `compat.py` | §9: `find_manifest`/`read_manifest` (`SeriesMin`/`SeriesMax`), `script_hint`, `check(file, version) -> CompatVerdict`; предупреждение, не запрет; без Qt | Cline (по задаче) |
+| `maxdrop.py` | §9: аудит drag-and-drop, `prepare_drop_folder`, `DROP_EXTS`; без Qt | Cline (по задаче) |
+| `registry_store.py` | §8: `load`/`save` (атомарно), `normalize_entry`, `add(paths=...)`, `remove`, `is_installed`, `remove_keys_for_paths`, `registry_paths`; без Qt | Cline (по задаче) |
+| `inventory.py` | §8 (B17): `Component`, `KIND_LABELS`, `scan_installed`/`scan_target`/`scan_packages`, `find_by_name`, `remove_foreign`, `RemovalResult`; своё / «вне программы»; без Qt | Cline (по задаче) |
+| `max_detect.py` | §14 (B25): `is_excluded_name`, `is_valid_max_root`, `discover_roots`; §10 (B16): `detect_versions`, `registry_candidates`, `user_locale_dir`; без Qt | Cline (по задаче) |
+| `max_versions.py` | §10 (B16): матрица `KNOWN_VERSIONS` 9.0/9 … 29.0/2027, переводы номер↔год, битность, локали (LCID), кандидаты путей; без Qt | Cline (по задаче) |
+| `single_instance.py` | §14: именованный мьютекс `CreateMutexW`, `SingleInstanceLock`, `default_name`, `show_already_running`; без Qt | Cline (по задаче) |
+| `log_manager.py` | §14: `data_dir()`, `log_dir()`, `append`, `rotate`, `session_marker`/`append_marker`; без Qt | Cline (по задаче) |
 | `app_meta.py` | `APP_NAME`/`APP_TITLE`/`APP_AUTHOR`/`APP_VERSION` (`"1.0"`) — 4 строки, 103 Б | только Заказчик (версию Cline не меняет) |
 | `requirements.txt` | зависимости: `PySide6>=6.6`, `psutil>=5.9` (§3) | Cline |
 | `.clinerules\workflow.md` | правила Cline (+ раздел «Архив `old\` — только чтение») | Cline |
 | `templates\` | 5 образцов (`app_meta`, `about`, `help`, `cli_output` + README) | не правятся |
 | `.gitignore` | секреты, артефакты сборки, логи, `__pycache__`, `old/`, `test/`, `GitHub/`, `.vscode/`, `*.pyc` | Cline |
 | `memory-bank\*` | память (лимиты: карта 12 КБ, changelog 12 КБ, backlog 8 КБ); `requirements-audit.md` — аудит требований и §5.10 | Cline |
-| `_exchange\task.md` | задача от Заказчика (сейчас — задача `§10`) | только Заказчик |
+| `_exchange\task.md` | задача от Заказчика (сейчас — задача `§11`) | только Заказчик |
 | `_exchange\report.md` | отчёт Cline, перезаписывается каждой задачей | Cline |
 
 ## 5–7. `old\`, контент `test\`, окна «О программе»/«Справка»
@@ -106,4 +108,8 @@ B04–B06 — Заказчик), §6 (`test\_скрипты на тест\` — 
    → `[('2024','ENU',64), ('2022','ENU',64), ('2014','ENU',64)]` (на машине Заказчика); в окне
    выбор версии сохраняется в `%LOCALAPPDATA%\AutoDeploy\version_selection.json` и не сбрасывается
    кнопкой «Обновить список версий»; при 0 версий — сообщение в комбобоксе и окно по кнопке.
+7. §11: `py -3 -c "import environment_scan as es; cs=es.scan_environment(); print(es.summary_line(cs))"`
+   → `Компонентов: 28 (рендер: 3, плагин: 11, мост: 7, софт: 5, патч: 2)` (на машине Заказчика);
+   в окне — вкладка «🌍 Окружение Max» (таблица, «🔄 Обновить окружение», «💾 Экспорт отчёта»
+   txt/json), вкладка «📦 Скрипты» — как было. `test\` временные проверки удалены.
 

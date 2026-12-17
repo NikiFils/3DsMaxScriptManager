@@ -248,3 +248,68 @@
 * Git: коммит §8; `old\`, `test\` в коммит не попали; `git status` чистый.
 
 > Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §10).
+
+
+## 16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта
+
+* `installers.py` (790 → 936 стр.): `DluInstaller` — `.dlu/.dlt/.flt`: если рядом есть
+  `PackageContents.xml` (папка файла или выше, до 3 уровней) — пакет целиком в
+  `ApplicationPlugins` (`ProgramData` → `Program Files\Autodesk` → `%APPDATA%`, первая
+  доступная для записи: `package_install_roots`/`choose_package_root`), иначе — в `plugins`
+  выбранной версии; `registry_type` = `package` / `plugin`, в реестре путь-папка или файл;
+  `uninstall` — по типу `package` или расширению (`_uninstall_handler_for` → `DluInstaller`);
+  `verify_install` для `package` проверяет наличие `PackageContents.xml` в папке пакета.
+  `DluInstaller` добавлен в `HANDLERS` (перед `UnknownInstaller`).
+* `compat.py` (новый, 284 стр., без Qt): `read_manifest`/`find_manifest` (`SeriesMin`/
+  `SeriesMax` из `<RuntimeRequirements>`, настоящие манифесты — годы `2024`), эвристика для
+  `.ms/.mse` (`maxVersion() >= 26000` → 2024, упоминание «3ds Max 20XX»), общее
+  предупреждение для плагина без манифеста; `check(file, version) -> CompatVerdict`
+  (`level`: none/ok/warning, `message`, `source`, `series_min/max`, `log_line`).
+  **Только предупреждение** — установка не блокируется.
+* `maxdrop.py` (новый, 92 стр., без Qt): аудит drag-and-drop (4 варианта, в докстринге) и
+  выбранный минимум — `prepare_drop_folder`: копия `.ms/.mcr/.mzp` в
+  `%LOCALAPPDATA%\AutoDeploy\DropToMax`, дальше пользователь перетаскивает файл в окно Max
+  сам; эмуляция броска не делается (нет надёжного способа: `.ms/.mcr` в ассоциациях —
+  только `Edit`→notepad, `.mzp` — класс без команды, `.mse` — `NoOpen`, COM `Max.Application`
+  отсутствует).
+* `main.pyw` (1013 → 1100 стр.): `QUEUE_EXTENSIONS` (+ `.dlu/.dlt/.flt`) — фильтр файлов,
+  область перетаскивания и справка; флажок «🔎 Проверять совместимость» (вкл.) → параметр
+  `InstallWorker(check_compat=...)`, предупреждение идёт в «Журнал» и в «Отчёт установки»
+  (`✅ Успешно ⚠️ …`); кнопка «📂 Подготовить перетаскивание в Max» (`prepare_drop_to_max`);
+  справка — разделы про совместимость, `.dlu/.dlt/.flt`/`ApplicationPlugins` и перетаскивание.
+* Память: `requirements-audit.md` §5.10; `backlog.md` — B15 закрыта (дословно в
+  `backlog_arch.md`), заведена B28 (остальные расширения плагинов `.dlo/.dlr/.dle/.dla/.gup`);
+  `changelog_arch.md` — +§7, §6 (дословно, лимит 12 КБ); `project-map.md` — новые модули.
+* Проверено: headless `test\_check9.py` — **72/72**, smoke UI offscreen `test\_smoke9.py` —
+  **23/23** (флажок, кнопка, отчёт с ⚠️, about/help, `InstallWorker` с/без проверки);
+  реальные манифесты машины читаются (`MAXtoA_2024`, `VRay3dsMax2024`, `Curlipse 3ds Max 2024` —
+  `SeriesMin/SeriesMax = 2024`). Временные файлы удалены.
+* Git: коммит §9; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+> Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §11).
+
+
+## 17.12.2026 — §14: второй экземпляр, логи без усечения + ротация, B25, B26 (B23/B25/B26 закрыты)
+
+* `single_instance.py` (новый, 112 стр., без Qt): именованный мьютекс Windows `CreateMutexW`
+  (`ERROR_ALREADY_EXISTS` → `already_running`), `SingleInstanceLock.acquire/release`,
+  `default_name(APP_NAME)`, `show_already_running(title)` (`MessageBoxW`); `main.pyw:101–109` —
+  лок до `run_as_admin()` (без UAC-каскада), сообщение и выход, `atexit` + `closeEvent`.
+* `log_manager.py` (новый, 103 стр., без Qt): `data_dir()` (`3DSM_DATA_DIR` или
+  `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append` (дописывание, не усечение),
+  `append_marker`/`session_marker`, `rotate` (1 МиБ × 3 копии). `clear_logs()` в `main.pyw`
+  заменён на `start_log_session()`; `log_message`/`log_error` пишут через `log_manager`.
+* `max_detect.py` (новый, 173 стр., без Qt), B25: `is_excluded_name` — слово-ключ по границе
+  слова в имени папки/`DisplayName` (не по всему пути), `is_valid_max_root`, `drives`,
+  `search_roots`, `discover_roots` (учёт `Program Files\Autodesk\…`, лог: папок проверено /
+  исключено / найдено / время). `MaxDetector` использует модуль.
+* `main.pyw` (1100 → 1110 стр.), B26: `InstallWorker._abort_for_running_max` — строка отчёта на
+  каждый оставшийся файл, прогресс до максимума, запись в журнал «Откат не требуется: …» /
+  «До прерывания ничего не установлено»; справка — логи/ротация/один экземпляр.
+* Память: `requirements-audit.md` §5.11 + актуализация §5.1/§5.2; `backlog.md` — B23/B25/B26
+  закрыты (дословно в `backlog_arch.md`); `project-map.md` (+ `project-map_arch.md` §8, §10).
+* Проверено: headless `test\_check14.py` — **56/56**; smoke offscreen `test\_smoke14.py` —
+  **54/54**; живой детект версий — 2024/2022/2014. Временные файлы удалены.
+* Git: коммит §14; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+> Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §11).

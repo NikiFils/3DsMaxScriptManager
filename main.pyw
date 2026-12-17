@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QListWidget, QComboBox, QProgressBar, QTextEdit, QCheckBox, QFileDialog,
     QMessageBox, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QDialogButtonBox
+    QDialog, QDialogButtonBox, QTabWidget
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QThread, Slot
 from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
@@ -88,6 +88,12 @@ import log_manager
 
 # --- Детект Max: отсев по имени папки, обход дисков с логами (§14, B25) — `max_detect.py` ---
 import max_detect
+
+# --- Окружение 3ds Max (B19, §11): рендеры, плагины, мосты, софт, патчи — `environment_scan.py` ---
+import environment_scan
+
+# Колонки таблицы «Окружение Max» (§11, B19)
+ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "Путь", "Источник"]
 
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
@@ -464,6 +470,19 @@ def help_text() -> str:
         "   попытка найти/удалить по стандартным путям и имени (вычищено может быть не всё).",
         "   При запущенном 3ds Max удаление заблокировано — закройте Max.",
         "",
+        "Вкладка «Окружение Max» (что стоит вокруг 3ds Max):",
+        "  • рендеры (V-Ray, Corona, Chaos Vantage, Arnold/MAXtoA, Redshift, Octane, FStorm),",
+        "    плагины и пакеты, мосты (Chaos Cosmos, Substance 3D, Quixel Bridge, HDR Light",
+        "    Studio, DirectConnect / Revit / Inventor), вспомогательный софт (Chaos License",
+        "    Server, Unified Login, Backburner), патчи 3ds Max (SP5/SP6 и т.п.);",
+        "  • источники: список установленных программ Windows (Uninstall), известные папки",
+        "    вендоров (Program Files\\Chaos Group\\V-Ray и т.п.), пакеты ApplicationPlugins",
+        "    (PackageContents.xml); скан только читает — ничего не устанавливает и не меняет;",
+        "  • «🔄 Обновить окружение» — пересканировать; «💾 Экспорт отчёта» — сохранить",
+        "    список в .txt или .json (перенос на другой ПК, оценка чужого компьютера);",
+        "  • это не скан установленных скриптов в папках Max (он — в таблице «Установленные",
+        "    скрипты»); сама 3ds Max и посторонние программы в список не попадают.",
+        "",
         "Проверка совместимости (предупреждение, не запрет):",
         "  • у пакета читается PackageContents.xml (SeriesMin/SeriesMax) и сравнивается",
         "    с выбранной версией 3ds Max;",
@@ -548,6 +567,7 @@ class MainWindow(QMainWindow):
         self.setup_ui()
         self.load_versions()
         self.refresh_installed_table()
+        self.refresh_environment_table()      # §11 (B19): вкладка «Окружение Max»
         self.timer = QTimer()
         self.timer.timeout.connect(self.check_max_state)
         self.timer.start(1000)
@@ -570,7 +590,13 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QVBoxLayout(central)
+        # §11 (B19): две вкладки — «Скрипты» (установка/удаление, как было) и «Окружение Max»
+        root_layout = QVBoxLayout(central)
+        self.tabs = QTabWidget()
+        root_layout.addWidget(self.tabs)
+        scripts_page = QWidget()
+        self.tabs.addTab(scripts_page, "📦 Скрипты")
+        main_layout = QVBoxLayout(scripts_page)
 
         self.drop = QLabel("📥 Перетащите файлы\n(" + ", ".join(QUEUE_EXTENSIONS) + ")\n\n💡 Если перетаскивание не работает, нажмите сюда для выбора файлов")
         self.drop.setAlignment(Qt.AlignCenter)
@@ -672,6 +698,37 @@ class MainWindow(QMainWindow):
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         main_layout.addWidget(self.installed_table)
 
+        # --- §11 (B19): вкладка «Окружение Max» — рендеры, плагины, мосты, софт, патчи ---
+        env_page = QWidget()
+        env_layout = QVBoxLayout(env_page)
+        self.env_summary = QLabel("🌍 Окружение 3ds Max: скан ещё не выполнялся")
+        env_layout.addWidget(self.env_summary)
+
+        env_buttons = QHBoxLayout()
+        self.btn_env_refresh = QPushButton("🔄 Обновить окружение")
+        self.btn_env_refresh.setToolTip("Пересканировать список установленных программ, "
+                                        "папки вендоров и ApplicationPlugins (только чтение)")
+        self.btn_env_refresh.clicked.connect(
+            lambda: self.refresh_environment_table(verbose=True))
+        env_buttons.addWidget(self.btn_env_refresh)
+        self.btn_env_export = QPushButton("💾 Экспорт отчёта (txt/json)")
+        self.btn_env_export.setToolTip("Сохранить отчёт «Окружение Max» — для переноса на другой "
+                                       "компьютер или оценки чужого ПК")
+        self.btn_env_export.clicked.connect(self.export_environment_report)
+        env_buttons.addWidget(self.btn_env_export)
+        env_buttons.addStretch()
+        env_layout.addLayout(env_buttons)
+
+        self.env_table = QTableWidget()
+        self.env_table.setColumnCount(len(ENV_COLUMNS))
+        self.env_table.setHorizontalHeaderLabels(ENV_COLUMNS)
+        self.env_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.env_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.env_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        env_layout.addWidget(self.env_table)
+        self.tabs.addTab(env_page, "🌍 Окружение Max")
+        self._environment_components: List[environment_scan.EnvComponent] = []
+
     def show_about(self):
         """Окно «О программе» (данные — из app_meta.py)."""
         dialog = build_about_dialog(self)
@@ -751,6 +808,55 @@ class MainWindow(QMainWindow):
                 self.installed_table.setItem(row, column, item)
         self.log_msg(f"Таблица обновлена: {len(reg)} записей реестра, "
                      f"{len(foreign)} вне программы")
+
+    # --- §11 (B19): окружение 3ds Max — рендеры, плагины, мосты, софт, патчи ---
+    def refresh_environment_table(self, verbose: bool = False) -> None:
+        """Пересканировать окружение Max (только чтение) и заполнить таблицу вкладки."""
+        components = environment_scan.scan_environment(
+            log=self.log_msg if verbose else None)
+        self._environment_components = components
+        self.env_table.setRowCount(len(components))
+        for row, component in enumerate(components):
+            extra = f" (+{len(component.paths) - 1})" if len(component.paths) > 1 else ""
+            values = (component.name,
+                      component.kind_label,
+                      component.vendor or "—",
+                      component.version or "—",
+                      component.max_version or "—",
+                      (component.path or "—") + extra,
+                      component.source or "—")
+            for column, value in enumerate(values):
+                self.env_table.setItem(row, column, QTableWidgetItem(value))
+        self.env_summary.setText("🌍 " + environment_scan.summary_line(components))
+        if verbose:
+            self.log_msg(f"🔄 Таблица «Окружение Max» обновлена: {len(components)}")
+
+    def export_environment_report(self) -> None:
+        """Экспорт отчёта «Окружение Max» (txt/json) — перенос на ПК и оценка чужого ПК."""
+        if not self._environment_components:
+            self.refresh_environment_table()
+        path, selected = QFileDialog.getSaveFileName(
+            self, "Экспорт отчёта «Окружение Max»",
+            str(DATA_DIR / "environment_report.txt"),
+            "Текстовый отчёт (*.txt);;JSON (*.json)")
+        if not path:
+            return
+        fmt = "json" if ("json" in str(selected or "").lower()
+                         or path.lower().endswith(".json")) else "txt"
+        if not path.lower().endswith((".txt", ".json")):
+            path += f".{fmt}"
+        try:
+            target = environment_scan.write_report(
+                self._environment_components, Path(path), fmt)
+        except OSError as error:
+            self.log_msg(f"❌ Не удалось сохранить отчёт «Окружение Max»: {error}")
+            QMessageBox.warning(self, "Экспорт отчёта",
+                                f"Не удалось сохранить файл:\n{error}")
+            return
+        self.log_msg(f"💾 Отчёт «Окружение Max» сохранён: {target}")
+        QMessageBox.information(self, "Экспорт отчёта",
+                                f"Отчёт сохранён:\n{target}\n\n"
+                                f"Компонентов в отчёте: {len(self._environment_components)}")
 
     def delete_selected(self):
         """Полное удаление выбранного (§8): файлы, обёртки, Startup и запись реестра.

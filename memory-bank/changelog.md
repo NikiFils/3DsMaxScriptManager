@@ -15,6 +15,59 @@
 
 ## Записи
 
+## 17.12.2026 — §11: окружение 3ds Max — рендеры, плагины, мосты, софт, патчи (B19 закрыта)
+
+* **Аудит источников (только чтение, 17.12.2026, машина Заказчика):** реестр `Uninstall`
+  (HKLM + WOW6432Node, 599 записей) — `DisplayName`/`DisplayVersion`/`InstallLocation`,
+  оттуда видны V-Ray 2014/2022/2024, Chaos Vantage, Scatter, Cosmos, License Server,
+  Unified Login, MAXtoA 2022/2024, Substance 3D for 3ds Max 2022, Curlipse, Relink Bitmaps,
+  nPower, ColorCorrect, Megarender, SP5/SP6; папки вендоров (`Program Files\Chaos Group\V-Ray\
+  3ds Max 20XX`, `…\Scatter`, `Chaos\Vantage`, `VRLService`, `UnifiedLogin`, `Lightmap`,
+  `Adobe Substance 3D Painter`); `ApplicationPlugins` (16 в `ProgramData` + 1 в `%APPDATA%`,
+  `PackageContents.xml` → имя/`AppVersion`/`SeriesMin`/`SeriesMax`). Варианты: (A) только
+  реестр — теряет версии Max и пакеты без записи; (B) только файловая система — без версий;
+  (C) **гибрид реестр + папки вендоров + ApplicationPlugins** — выбран; (D) WMI
+  `Win32_Product`/PowerShell — медленно, `Win32_Product` трогает MSI, отказ.
+* `environment_scan.py` (новый, 684 стр., без Qt): `classify(text) -> Match|None` — таблица
+  правил `RULES` (вендор + тип + продукт: рендеры V-Ray/Corona/Vantage/MAXtoA/Redshift/
+  Octane/FStorm, плагины Scatter/Phoenix/CivilView/Retopology/Advanced Modeling/Scene
+  Converter/Curlipse/Relink Bitmaps/nPower/Polygon Cruncher/ColorCorrect, мосты Cosmos/
+  Substance/Quixel/HDR Light Studio/DirectConnect/Revit/Inventor, софт Chaos License Server/
+  Unified Login/Backburner/Deadline/Megarender; патчи — `SP5`, `Service Pack`, `Hotfix`,
+  `Update N` при упоминании 3ds Max), `BASE_MAX_RE` отсеивает саму 3ds Max, посторонний софт
+  (`MAX`-мессенджер, Photoshop, Adobe Bridge, Maya, Cinema 4D, Seagull License Server) не
+  попадает; `EnvComponent` (`name/vendor/kind/versions/max_versions/paths/sources/
+  display_names`, свойства `kind_label/version/max_version/path/source`), `_Collector` —
+  один продукт = одна строка, версии/пути/источники объединяются; `read_uninstall_entries`,
+  `VENDOR_DIRS`, `package_roots`/`_scan_packages`, `scan_environment(entries, env,
+  package_roots_override, vendor_dirs, log)` — подмена источников для тестов;
+  `summary`/`summary_line`, `format_report` (txt), `to_json`, `write_report(path, fmt)`.
+  Путь `DisplayIcon\…\uninstall` не берётся; ошибки доступа/битый манифест скан не роняют.
+* `main.pyw` (1037 → 1143 стр.): `QTabWidget` — вкладка «📦 Скрипты» (всё как было) и вкладка
+  «🌍 Окружение Max»: `env_summary`, таблица `env_table` (7 колонок: Имя/Тип/Вендор/Версия/
+  3ds Max/Путь/Источник), «🔄 Обновить окружение» (`refresh_environment_table`),
+  «💾 Экспорт отчёта (txt/json)» (`export_environment_report` — `QFileDialog`, расширение по
+  фильтру, ошибка записи → предупреждение и строка в «Журнал»); справка — раздел про вкладку.
+* **Факт на машине (17.12.2026):** 28 компонентов (рендер 3, плагин 11, мост 7, софт 5,
+  патч 2) — V-Ray (4.10.02 / 6.10.06, 2014/2022/2024), Chaos Vantage 2.7.0, MAXtoA (Arnold)
+  5.0.0.93 (2022) + 5.6.2.0 (2024), Chaos Scatter 2.6.0, CivilView, Advanced Modeling Tools,
+  Retopology Tools, Curlipse (2014–2024), HDR Light Studio, Substance 3D for 3ds Max 2022 +
+  Painter 9.1.2, Chaos Cosmos, License Server 6.2.0, Unified Login, Backburner, DirectConnect/
+  Revit/Inventor, Megarender, Populate Data, Relink Bitmaps, nPower, Polygon Cruncher,
+  ColorCorrect, 3ds Max 2014 SP5/SP6. Не покрыто: вендоры вне `RULES` (напр. Redshift/Octane/
+  Forest Pack/Ornatrix — правила есть, на машине их нет; чужой вендор без правила — не
+  показывается), `.py` в Max (B27) и расширения плагинов (B28) — не трогались.
+* Память: `requirements-audit.md` §5.13 + §2 (треб. 6 — закрыто); `backlog.md` — B19 закрыта
+  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§9 (дословно, лимит 12 КБ);
+  `project-map.md` — `environment_scan.py`, вкладки, строки → `project-map_arch.md`.
+* Проверено: headless `test\_check11.py` — **106/106** (классификация 28+13 положительных и
+  18 отрицательных, `max_years`, temp-дерево: рендер/патч/пакет/битый манифест/пустой случай/
+  файл вместо папки, «скан только читает», отчёты txt/json, живой скан 28, без Qt); smoke UI
+  offscreen `test\_smoke11.py` — **58/58** (вкладки, 7 колонок, обновление, экспорт json/txt/
+  без расширения/отмена/ошибка записи, справка и «О программе», все прежние виджеты, установка
+  `.ms` и реестр работают, `APP_VERSION` = 1.0). Временные файлы удалены.
+* Git: коммит §11; `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)
 
 * `max_versions.py` (новый, 251 стр., без Qt): **матрица соответствий** «внутренний номер ↔ год
@@ -50,69 +103,10 @@
   сохранение и восстановление выбора, 0 версий, подписи, окна). Временные файлы удалены.
 * Git: коммит §10; `old\`, `test\` в коммит не попали; `git status` чистый.
 
-## 17.12.2026 — §14: второй экземпляр, логи без усечения + ротация, B25, B26 (B23/B25/B26 закрыты)
-
-* `single_instance.py` (новый, 112 стр., без Qt): именованный мьютекс Windows `CreateMutexW`
-  (`ERROR_ALREADY_EXISTS` → `already_running`), `SingleInstanceLock.acquire/release`,
-  `default_name(APP_NAME)`, `show_already_running(title)` (`MessageBoxW`); `main.pyw:101–109` —
-  лок до `run_as_admin()` (без UAC-каскада), сообщение и выход, `atexit` + `closeEvent`.
-* `log_manager.py` (новый, 103 стр., без Qt): `data_dir()` (`3DSM_DATA_DIR` или
-  `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append` (дописывание, не усечение),
-  `append_marker`/`session_marker`, `rotate` (1 МиБ × 3 копии). `clear_logs()` в `main.pyw`
-  заменён на `start_log_session()`; `log_message`/`log_error` пишут через `log_manager`.
-* `max_detect.py` (новый, 173 стр., без Qt), B25: `is_excluded_name` — слово-ключ по границе
-  слова в имени папки/`DisplayName` (не по всему пути), `is_valid_max_root`, `drives`,
-  `search_roots`, `discover_roots` (учёт `Program Files\Autodesk\…`, лог: папок проверено /
-  исключено / найдено / время). `MaxDetector` использует модуль.
-* `main.pyw` (1100 → 1110 стр.), B26: `InstallWorker._abort_for_running_max` — строка отчёта на
-  каждый оставшийся файл, прогресс до максимума, запись в журнал «Откат не требуется: …» /
-  «До прерывания ничего не установлено»; справка — логи/ротация/один экземпляр.
-* Память: `requirements-audit.md` §5.11 + актуализация §5.1/§5.2; `backlog.md` — B23/B25/B26
-  закрыты (дословно в `backlog_arch.md`); `project-map.md` (+ `project-map_arch.md` §8, §10).
-* Проверено: headless `test\_check14.py` — **56/56**; smoke offscreen `test\_smoke14.py` —
-  **54/54**; живой детект версий — 2024/2022/2014. Временные файлы удалены.
-* Git: коммит §14; `old\`, `test\` в коммит не попали; `git status` чистый.
-
-
-## 16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта
-
-* `installers.py` (790 → 936 стр.): `DluInstaller` — `.dlu/.dlt/.flt`: если рядом есть
-  `PackageContents.xml` (папка файла или выше, до 3 уровней) — пакет целиком в
-  `ApplicationPlugins` (`ProgramData` → `Program Files\Autodesk` → `%APPDATA%`, первая
-  доступная для записи: `package_install_roots`/`choose_package_root`), иначе — в `plugins`
-  выбранной версии; `registry_type` = `package` / `plugin`, в реестре путь-папка или файл;
-  `uninstall` — по типу `package` или расширению (`_uninstall_handler_for` → `DluInstaller`);
-  `verify_install` для `package` проверяет наличие `PackageContents.xml` в папке пакета.
-  `DluInstaller` добавлен в `HANDLERS` (перед `UnknownInstaller`).
-* `compat.py` (новый, 284 стр., без Qt): `read_manifest`/`find_manifest` (`SeriesMin`/
-  `SeriesMax` из `<RuntimeRequirements>`, настоящие манифесты — годы `2024`), эвристика для
-  `.ms/.mse` (`maxVersion() >= 26000` → 2024, упоминание «3ds Max 20XX»), общее
-  предупреждение для плагина без манифеста; `check(file, version) -> CompatVerdict`
-  (`level`: none/ok/warning, `message`, `source`, `series_min/max`, `log_line`).
-  **Только предупреждение** — установка не блокируется.
-* `maxdrop.py` (новый, 92 стр., без Qt): аудит drag-and-drop (4 варианта, в докстринге) и
-  выбранный минимум — `prepare_drop_folder`: копия `.ms/.mcr/.mzp` в
-  `%LOCALAPPDATA%\AutoDeploy\DropToMax`, дальше пользователь перетаскивает файл в окно Max
-  сам; эмуляция броска не делается (нет надёжного способа: `.ms/.mcr` в ассоциациях —
-  только `Edit`→notepad, `.mzp` — класс без команды, `.mse` — `NoOpen`, COM `Max.Application`
-  отсутствует).
-* `main.pyw` (1013 → 1100 стр.): `QUEUE_EXTENSIONS` (+ `.dlu/.dlt/.flt`) — фильтр файлов,
-  область перетаскивания и справка; флажок «🔎 Проверять совместимость» (вкл.) → параметр
-  `InstallWorker(check_compat=...)`, предупреждение идёт в «Журнал» и в «Отчёт установки»
-  (`✅ Успешно ⚠️ …`); кнопка «📂 Подготовить перетаскивание в Max» (`prepare_drop_to_max`);
-  справка — разделы про совместимость, `.dlu/.dlt/.flt`/`ApplicationPlugins` и перетаскивание.
-* Память: `requirements-audit.md` §5.10; `backlog.md` — B15 закрыта (дословно в
-  `backlog_arch.md`), заведена B28 (остальные расширения плагинов `.dlo/.dlr/.dle/.dla/.gup`);
-  `changelog_arch.md` — +§7, §6 (дословно, лимит 12 КБ); `project-map.md` — новые модули.
-* Проверено: headless `test\_check9.py` — **72/72**, smoke UI offscreen `test\_smoke9.py` —
-  **23/23** (флажок, кнопка, отчёт с ⚠️, about/help, `InstallWorker` с/без проверки);
-  реальные манифесты машины читаются (`MAXtoA_2024`, `VRay3dsMax2024`, `Curlipse 3ds Max 2024` —
-  `SeriesMin/SeriesMax = 2024`). Временные файлы удалены.
-* Git: коммит §9; `old\`, `test\` в коммит не попали; `git status` чистый.
-
-
 > В `changelog_arch.md` перенесены дословно: «16.12.2026 — §7: контракт `Installer`,
 > перенос обработчиков, B22 и B24» и «16.12.2026 — §6: детект всех версий 3ds Max,
 > «Закрыть», единый термин «скрипты», аудит `main.pyw`» (§9 — лимит 12 КБ);
 > «16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17),
-> техпроверка» (§10 — лимит 12 КБ).
+> техпроверка» (§10 — лимит 12 КБ); «16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты
+> `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта» и «17.12.2026 — §14:
+> второй экземпляр, логи без усечения + ротация, B25, B26» (§11 — лимит 12 КБ).

@@ -15,6 +15,30 @@
 
 ## Записи
 
+## 17.12.2026 — §14: второй экземпляр, логи без усечения + ротация, B25, B26 (B23/B25/B26 закрыты)
+
+* `single_instance.py` (новый, 112 стр., без Qt): именованный мьютекс Windows `CreateMutexW`
+  (`ERROR_ALREADY_EXISTS` → `already_running`), `SingleInstanceLock.acquire/release`,
+  `default_name(APP_NAME)`, `show_already_running(title)` (`MessageBoxW`); `main.pyw:101–109` —
+  лок до `run_as_admin()` (без UAC-каскада), сообщение и выход, `atexit` + `closeEvent`.
+* `log_manager.py` (новый, 103 стр., без Qt): `data_dir()` (`3DSM_DATA_DIR` или
+  `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append` (дописывание, не усечение),
+  `append_marker`/`session_marker`, `rotate` (1 МиБ × 3 копии). `clear_logs()` в `main.pyw`
+  заменён на `start_log_session()`; `log_message`/`log_error` пишут через `log_manager`.
+* `max_detect.py` (новый, 173 стр., без Qt), B25: `is_excluded_name` — слово-ключ по границе
+  слова в имени папки/`DisplayName` (не по всему пути), `is_valid_max_root`, `drives`,
+  `search_roots`, `discover_roots` (учёт `Program Files\Autodesk\…`, лог: папок проверено /
+  исключено / найдено / время). `MaxDetector` использует модуль.
+* `main.pyw` (1100 → 1110 стр.), B26: `InstallWorker._abort_for_running_max` — строка отчёта на
+  каждый оставшийся файл, прогресс до максимума, запись в журнал «Откат не требуется: …» /
+  «До прерывания ничего не установлено»; справка — логи/ротация/один экземпляр.
+* Память: `requirements-audit.md` §5.11 + актуализация §5.1/§5.2; `backlog.md` — B23/B25/B26
+  закрыты (дословно в `backlog_arch.md`); `project-map.md` (+ `project-map_arch.md` §8, §10).
+* Проверено: headless `test\_check14.py` — **56/56**; smoke offscreen `test\_smoke14.py` —
+  **54/54**; живой детект версий — 2024/2022/2014. Временные файлы удалены.
+* Git: коммит §14; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+
 ## 16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта
 
 * `installers.py` (790 → 936 стр.): `DluInstaller` — `.dlu/.dlt/.flt`: если рядом есть

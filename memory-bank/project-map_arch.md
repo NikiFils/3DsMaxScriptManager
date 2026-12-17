@@ -118,3 +118,28 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 Не удалось прочитать / подозрительное: `README.md` в корне нет; `_exchange\task.md` — задача
 `§8` (только чтение); бинарные `.mzp` — только метаданные и хеши; наборы — вне проекта;
 16.12.2026 Max был запущен (UI-удаление проверено с подменой `is_max_running`).
+
+## §8 Целевая платформа (перенесено 17.12.2026, задача §14)
+
+| Признак | Факт |
+|---|---|
+| Версии 3ds Max | детект: реестр `HKLM\SOFTWARE\Autodesk\3dsMax` (+`WOW6432Node`) → `<ver>\Setup\Location` / `Location` / `Installdir` / `MAX-n:409`; Uninstall (`3ds Max <год>`); на машине — **2014, 2022, 2024** (ENU) |
+| Язык | Python + PySide6 (деплойер) и MAXScript (контент) |
+| Механизмы | `HANDLERS` (`installers.py`): копирование, `.mcr`-обёртка только для `.ms/.mse`, распаковка `.mzp` (zip-slip), `registry.json`; §8 — `uninstall`, `verify_install`, скан (`inventory.py`); §9 — `DluInstaller` (`.dlu/.dlt/.flt`, пакеты `ApplicationPlugins`), `compat.py` (предупреждение о совместимости), `maxdrop.py` |
+| `APP_VERSION` | `app_meta.py` → `1.0` (меняет только Заказчик) |
+
+## §10 проверки §8 и §9 (ужаты в живом файле; перенесено 17.12.2026, задача §14)
+
+4. §8: таблица «Установленные скрипты» — колонка «Источник», «🔄 Обновить» пересканирует;
+   удаление — выбрать строки → «❌ Удалить выбранное» (при запущенном Max блокируется);
+   `py -3 -c "import inventory, registry_store"` — модули без Qt.
+5. §9: `.dlu/.dlt/.flt` в очереди (`QUEUE_EXTENSIONS`); без `PackageContents.xml` — в
+   `plugins`, пакет с манифестом — в `ApplicationPlugins` (ProgramData → Program Files →
+   %APPDATA%); в реестре `type=plugin|package`.
+6. §9: флажок «🔎 Проверять совместимость» → предупреждение в «Журнале» (`⚠️ Совместимость…`)
+   и в «Отчёте установки» (`✅ Успешно ⚠️ …`), установка проходит;
+   `py -3 -c "import compat; print(compat.check('x.ms', '2014').level)"` — модуль без Qt.
+7. §9: «📂 Подготовить перетаскивание в Max» → `.ms/.mcr/.mzp` копируются в
+   `%LOCALAPPDATA%\AutoDeploy\DropToMax` и папка открывается в Проводнике (эмуляции нет —
+   `maxdrop.py`, аудит в `requirements-audit.md` §5.10).
+

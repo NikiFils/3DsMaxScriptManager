@@ -75,11 +75,11 @@
 | Проверка зависимостей | 30–55 | `_module_present` (`importlib.util.find_spec`) для `PySide6`, `psutil` **до** импорта Qt; `_fail_missing_module` — stderr + `QMessageBox` (если Qt уже есть) + `sys.exit(1)` |
 | Импорт Qt / метаданных | 57–70 | `psutil`, `PySide6.QtWidgets/QtCore/QtGui`, `APP_NAME/APP_TITLE/APP_AUTHOR/APP_VERSION` |
 | `run_as_admin()` | 73 | вызов **на импорте** модуля (тестам нужна подмена `IsUserAnAdmin`) |
-| Пути | 75–83 | `APP_DIR` объявлен и **нигде не используется**; `LOG_DIR = %LOCALAPPDATA%\AutoDeploy` (имя жёсткое, не из `APP_NAME`); `install_log.txt`, `install_debug.log`, `error_log.txt`, `registry.json` |
-| Логи | 86–115 | `log_message` — print + 2 файла; `log_error` — только `error_log.txt`; `clear_logs()` усекает все три файла **при каждом старте** |
+| Пути | 75–83 | `APP_DIR` объявлен и **нигде не используется**; `LOG_DIR = %LOCALAPPDATA%\AutoDeploy` (имя жёсткое, не из `APP_NAME`); `install_log.txt`, `install_debug.log`, `error_log.txt`, `registry.json`; §14: `DATA_DIR`/`LOG_DIR` — `log_manager.py`, логи в `%LOCALAPPDATA%\AutoDeploy\logs`, каталог данных переопределяется `3DSM_DATA_DIR` |
+| Логи | 86–115 | `log_message` — print + 2 файла; `log_error` — только `error_log.txt`; `clear_logs()` усекает все три файла **при каждом старте**; §14: `clear_logs()` убран — `start_log_session()` дописывает маркер сессии, ротация по размеру (`log_manager.py`) |
 | `registry.json` | 118–151 | ключ `имя|версия`; поля `type`, `path`, `version`, `date`; `get_registry/save_registry/add_to_registry/remove_from_registry/is_already_installed` |
 | `is_max_running` | 154–162 | `psutil.process_iter(['name'])`: `startswith("3dsmax") and endswith(".exe")` — ловит и `3dsmax.exe`, и `3dsmaxbatch.exe` |
-| `get_logical_drives` | 165–171 | `kernel32.GetLogicalDrives()` |
+| `get_logical_drives` | 165–171 | `kernel32.GetLogicalDrives()`; §14 — делегирует в `max_detect.drives` |
 | `MaxDetector` | 174–397 | `_is_valid_max_root`, `_to_year`, `_user_locale_dir`, `_add_version_from_path`, `get_versions(force_refresh)` + кэш `_cache` |
 | `InstallWorker(QThread)` | 399–624 | сигналы `progress/log/report/finished`; `_handle_mzp`, `run`, `_create_macro`, `_create_notification_script` |
 | Окна «О программе»/«Справка» | 627–704 | `about_text`, `help_text`, `InfoDialog` (кнопка «Закрыть» — §6), `build_about_dialog`, `build_help_dialog` |
@@ -92,8 +92,8 @@
 |---|---|---|
 | Реестр Max | `HKLM\SOFTWARE\Autodesk\3dsMax`, `…\WOW6432Node\…` | подразделы = **внутренний номер** (`16.0`, `24.0`, `26.0`); путь: (1) `<ver>\Setup\Location`; (2) значения `Location`/`Installdir` в самом ключе `<ver>` (так у `26.0`); (3) подраздел `MAX-*` → `Installdir` (схема `MAX-n:409`; на машине Заказчика таких ключей нет). `HKCU\…\3dsMax` (там только настройки) не читается |
 | Uninstall | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` + `WOW6432Node\…\Uninstall` | `DisplayName` с «3ds Max» → `InstallLocation`, иначе `DisplayIcon` → родительская папка; год — `(\d{4}(?:\.\d+)?)` из `DisplayName`. У AdODIS `InstallLocation = C:\Program Files\Autodesk` без папки версии — §6 добавляет `3ds Max <год>` |
-| Обход дисков | `<диск>\Program Files`, `Program Files (x86)`, `Autodesk` | папки с «3ds Max»/«3dsMax» + `3dsmax.exe` (на уровень вниз) — **только** при `force_refresh=True` или если реестр/Uninstall ничего не дали |
-| Отсев | `_is_valid_max_root` | обязателен `3dsmax.exe`; `EXCLUDE_KEYWORDS` (`collector, utility, sdk, server, network, license, manager, megarender`) — по подстроке **всего пути** |
+| Обход дисков | `<диск>\Program Files`, `Program Files (x86)`, `Autodesk` | папки с «3ds Max»/«3dsMax» + `3dsmax.exe` (на уровень вниз) — **только** при `force_refresh=True` или если реестр/Uninstall ничего не дали; §14 — `max_detect.discover_roots`: учитывается `Program Files\Autodesk\3ds Max 20XX`, в лог — папок проверено / исключено / найдено / время |
+| Отсев | `_is_valid_max_root` | обязателен `3dsmax.exe`; `EXCLUDE_KEYWORDS` (`collector, utility, sdk, server, network, license, manager, megarender`) — по подстроке **всего пути**; §14 (B25) — слово-ключ в имени папки установки / `DisplayName` по границе слова (`max_detect.is_excluded_name`), путь больше не влияет |
 | Папки пользователя | `%LOCALAPPDATA%\Autodesk\3dsMax\<год> - 64bit` (с 2014+, реальная — с `3dsmax.ini`), иначе `<год>` | §6: `<год>\ENU` раньше создавалась самой программой и Max её не читает; локаль — только `^[A-Z]{3}$` (отсекает «ENU — копия»), приоритет `ENU`, иначе самая свежая |
 | Куда ставим | `<root>\scripts`, `<root>\plugins`, `<локаль>\usermacros`, `<локаль>\scripts`, `<локаль>\Scripts\Startup` | — |
 
@@ -388,3 +388,52 @@ class Installer(Protocol):
   (реальные пакеты MAXtoA/CivilView/VRay) — там по-прежнему `UnknownInstaller`, заведена
   `B28`; эвристика `.ms/.mse` — только `maxVersion()` и упоминание года (без справочника
   функций); скриншоты новых кнопок не делались (правило `screenshots\` — по README).
+
+### 5.11 Стабильность и гигиена: второй экземпляр, логи, B25, B26 (§14, 17.12.2026)
+
+* **Второй экземпляр (`single_instance.py`, новый, 112 стр., без Qt).** Именованный мьютекс
+  Windows: `CreateMutexW` (`ctypes`/kernel32 — stdlib, новых зависимостей нет);
+  `ERROR_ALREADY_EXISTS` (183) → `SingleInstanceLock.already_running`; `acquire`/`release`
+  (идемпотентно), `default_name(APP_CODE)` = `Local\<код>_single_instance` (код — `APP_NAME`
+  из `app_meta`, названия литералом нет), `show_already_running(title)` — `MessageBoxW` без Qt.
+  `main.pyw:101–109` — лок берётся **до** `run_as_admin()` (второй запуск не даёт UAC-каскада),
+  при занятом локе — сообщение и `sys.exit(0)`; освобождение — `atexit` + `closeEvent`.
+  Отказ `CreateMutexW` — fail-open с предупреждением в stderr (программа не блокируется).
+  Почему мьютекс, а не `QLockFile`/лок-файл: Qt не нужен до UAC, ОС снимает лок при любом
+  завершении (у файла-замка после падения остаётся «залипший» файл).
+* **Логи (`log_manager.py`, новый, 103 стр., без Qt).** `clear_logs()` удалён; `start_log_session`
+  (`main.pyw:138–143`) дописывает маркер (`=== НОВАЯ СЕССИЯ: … ===`, перед ним пустая строка)
+  в `install_log.txt`/`install_debug.log`/`error_log.txt` — история не теряется. Ротация по
+  размеру: файл ≥ 1 МиБ → `.1` → `.2` → `.3`, самый старый удаляется (`rotate`/`append`,
+  `MAX_LOG_BYTES`, `LOG_BACKUPS` = 3). Путь: `%LOCALAPPDATA%\AutoDeploy\logs` (профиль
+  пользователя; сам `%LOCALAPPDATA%\AutoDeploy` — каталог данных `registry.json` и `DropToMax`,
+  оставлен ради совместимости §8/§9; переопределяется `3DSM_DATA_DIR`).
+* **B25 (`max_detect.py`, новый, 173 стр., без Qt).** `is_excluded_name(name)` — слово-ключ
+  `(?<![a-z])kw(?![a-z])` в **имени папки установки** (или `DisplayName` Uninstall), а не
+  подстрокой всего пути: `C:\Users\Server\…\3ds Max 2024` и `…\Manager\…` больше не
+  отбрасываются; `3ds Max 2024 SDK` / `Network License Manager` / `Utility` / `Collector` /
+  `MegaRender` — отбрасываются; `ServerFarm`, `Licenses` — нет. `is_valid_max_root` —
+  `3dsmax.exe` + имя папки. Обход дисков — по-прежнему только при `force_refresh`/пустом
+  списке; `discover_roots` логирует `🔎 Обход дисков: папок проверено — N, исключено по имени —
+  M, найдено установок — K, время — X.XX с`, проверенные папки и каждое исключение; добавлена
+  раскладка `Program Files\Autodesk\3ds Max 20XX` (папка-контейнер `Autodesk`). Факт 17.12.2026:
+  `MaxDetector.get_versions()` без обхода — 2024, 2022, 2014 (`C:\Program Files\Autodesk\…`),
+  как до §14.
+* **B26 (`main.pyw`, `InstallWorker`).** Вместо молчаливого `break` — `_abort_for_running_max`
+  (`main.pyw:495–522`): в журнал `⛔ Установка прервана: 3ds Max запущен. Не установлено файлов:
+  N (с позиции i из total)`; на каждый оставшийся файл — строка «Отчёта установки»
+  `❌ Ошибка: не установлено: 3ds Max запущен — установка прервана`; прогресс доводится до
+  максимума. Откат не делается: уже установленные файлы записаны целиком и прошли
+  `verify_install` — это фиксируется в журнале (`ℹ️ Откат не требуется: … файлов — N (имена)` /
+  `ℹ️ До прерывания ничего не установлено — откат не требуется.`). Блокировка «Блок если Max
+  запущен» сохранена.
+* **Проверено (§14):** headless `test\_check14.py` — **56/56** (лок: повторный `acquire`,
+  `release` идемпотентен, два процесса через `subprocess`: «ALREADY» → после `release`
+  «ACQUIRED»; логи: `3DSM_DATA_DIR`, дописывание, маркер, ротация порог 200 Б / 2 копии,
+  `.3` не создаётся, ошибка записи → `False`; B25: 10 имён, путь с `Server`/`Manager`,
+  `discover_roots` на temp-дереве — 3 установки, SDK отсеян, итог и время в логе);
+  smoke offscreen `test\_smoke14.py` — **54/54** (пути/лок `main`, логи не усекаются,
+  `clear_logs` удалён, B25 в `MaxDetector`, B26: Max запущен с начала / стартует в середине /
+  блокировка снята, тексты справки, освобождение лока). Временные файлы удалены.
+* **Не сделано / осталось:** скриншоты окон/новых элементов не делались (`screenshots\`);
+  B28 (`.dlo/.dlr/.dle/.dla/.gup`) не трогалась; `APP_VERSION` не менялся (`1.0`).

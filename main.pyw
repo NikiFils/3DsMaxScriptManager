@@ -3,6 +3,7 @@ import sys
 import winreg
 import re
 import ctypes
+import atexit
 import importlib.util
 from pathlib import Path
 from datetime import datetime
@@ -80,6 +81,15 @@ import compat
 # --- Перетаскивание файлов в окно Max (§9, B15): подготовка папки — `maxdrop.py` ---
 import maxdrop
 
+# --- Один экземпляр программы (§14, B23-остаток): именованный мьютекс — `single_instance.py` ---
+import single_instance
+
+# --- Логи: дописывание и ротация по размеру (§14, B23-остаток) — `log_manager.py` ---
+import log_manager
+
+# --- Детект Max: отсев по имени папки, обход дисков с логами (§14, B25) — `max_detect.py` ---
+import max_detect
+
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
 ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
@@ -88,50 +98,49 @@ ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
 QUEUE_EXTENSIONS = ('.ms', '.mcr', '.py', '.dlm', '.dll', '.mzp', '.mse',
                     '.dlu', '.dlt', '.flt')
 
+# --- Один экземпляр программы (§14, B23-остаток): до UAC, чтобы второй запуск не поднимал
+#     каскад запросов прав; лок — именованный мьютекс, освобождается при выходе ---
+_INSTANCE_LOCK = single_instance.acquire(single_instance.default_name(APP_NAME))
+if _INSTANCE_LOCK.already_running:
+    single_instance.show_already_running(APP_TITLE)
+    sys.exit(0)
+if _INSTANCE_LOCK.error:
+    print(f"⚠️ Защита от второго экземпляра недоступна: {_INSTANCE_LOCK.error}", file=sys.stderr)
+atexit.register(_INSTANCE_LOCK.release)
+
 # --- Права администратора: после проверок, чтобы ошибки зависимостей были видны до UAC ---
 run_as_admin()
 
-# --- Конфигурация и пути ---
+# --- Конфигурация и пути (§14: каталог данных — профиль пользователя, логи — его подпапка `logs`) ---
 APP_DIR = Path(__file__).parent.resolve()
-LOG_DIR = Path(os.environ["LOCALAPPDATA"]) / "AutoDeploy"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR = log_manager.data_dir()        # %LOCALAPPDATA%\AutoDeploy (или 3DSM_DATA_DIR): реестр, DropToMax
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+LOG_DIR = log_manager.log_dir()          # %LOCALAPPDATA%\AutoDeploy\logs (создаётся при записи)
 
 LOG_FILE = LOG_DIR / "install_log.txt"
 DEBUG_LOG_FILE = LOG_DIR / "install_debug.log"
 ERROR_LOG_FILE = LOG_DIR / "error_log.txt"
-REGISTRY_FILE = LOG_DIR / "registry.json"
+REGISTRY_FILE = DATA_DIR / "registry.json"
 
-# --- Логирование ---
+# --- Логирование (§14: дописываем, не стираем; ротация по размеру — `log_manager`) ---
 def log_message(msg: str, level: str = "INFO"):
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     entry = f"[{ts}] {level}: {msg}\n"
     print(entry.strip())
-    try:
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(entry)
-        with open(DEBUG_LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(entry)
-    except Exception:
-        pass
+    log_manager.append(LOG_FILE, entry)
+    log_manager.append(DEBUG_LOG_FILE, entry)
 
 def log_error(msg: str):
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     entry = f"[{ts}] ERROR: {msg}\n"
-    try:
-        with open(ERROR_LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(entry)
-    except Exception:
-        pass
+    log_manager.append(ERROR_LOG_FILE, entry)
 
-def clear_logs():
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    header = f"=== НОВАЯ СЕССИЯ: {ts} ===\n{'='*60}\n"
-    with open(LOG_FILE, "w", encoding="utf-8") as f:
-        f.write(header)
-    with open(DEBUG_LOG_FILE, "w", encoding="utf-8") as f:
-        f.write(header)
-    with open(ERROR_LOG_FILE, "w", encoding="utf-8") as f:
-        f.write(f"=== ERRORS: {ts} ===\n")
+def start_log_session():
+    """§14: новая сессия дописывается в логи, старые записи сохраняются (было: `clear_logs()` стирал)."""
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    log_manager.append_marker(LOG_FILE, f"НОВАЯ СЕССИЯ: {now}")
+    log_manager.append_marker(DEBUG_LOG_FILE, f"НОВАЯ СЕССИЯ: {now}")
+    log_manager.append_marker(ERROR_LOG_FILE, f"ERRORS: {now}")
 
 # --- Работа с реестром установленных компонентов (§8: `registry_store`, атомарная запись) ---
 def get_registry() -> Dict[str, Any]:
@@ -162,29 +171,20 @@ def is_max_running() -> bool:
             continue
     return False
 
-# --- Получение списка логических дисков ---
+# --- Получение списка логических дисков (§14: реализация — `max_detect.drives`) ---
 def get_logical_drives():
-    drives = []
-    bitmask = ctypes.windll.kernel32.GetLogicalDrives()
-    for letter in range(26):
-        if bitmask & (1 << letter):
-            drives.append(chr(65 + letter) + ":\\")
-    return drives
+    return max_detect.drives()
 
 # --- Детектор версий 3ds Max (§6: все версии, год из внутреннего номера, папка «- 64bit») ---
 class MaxDetector:
     _cache: Optional[List[Dict[str, Any]]] = None
-    EXCLUDE_KEYWORDS = ['collector', 'utility', 'sdk', 'server', 'network', 'license', 'manager', 'megarender']
+    # §14 (B25): слова-ключи — по имени папки установки (не по всему пути), по границе слова
+    EXCLUDE_KEYWORDS = max_detect.EXCLUDE_KEYWORDS
 
     @classmethod
     def _is_valid_max_root(cls, max_root: Path) -> bool:
-        if not (max_root / "3dsmax.exe").exists():
-            return False
-        path_lower = str(max_root).lower()
-        for keyword in cls.EXCLUDE_KEYWORDS:
-            if keyword in path_lower:
-                return False
-        return True
+        """Годная установка Max: есть `3dsmax.exe`, имя папки не отсеяно словом-ключом (B25)."""
+        return max_detect.is_valid_max_root(max_root)
 
     # Внутренний номер версии → год релиза: 12.0 = 3ds Max 2010, 16.0 = 2014, 24.0 = 2022, 26.0 = 2024
     INTERNAL_YEAR_OFFSET = 1998
@@ -315,8 +315,8 @@ class MaxDetector:
                         with winreg.OpenKey(key, subkey_name) as subkey:
                             display_name = winreg.QueryValueEx(subkey, "DisplayName")[0]
                             if "3ds Max" in display_name:
-                                lower_name = display_name.lower()
-                                if any(kw in lower_name for kw in cls.EXCLUDE_KEYWORDS):
+                                # §14 (B25): слово-ключ — по границе слова в DisplayName, не подстрокой
+                                if max_detect.is_excluded_name(display_name):
                                     continue
                                 loc = None
                                 try:
@@ -344,38 +344,11 @@ class MaxDetector:
             except Exception as e:
                 log_error(f"Ошибка сканирования Uninstall: {e}")
 
-        # 3. Поиск по папкам
+        # 3. Поиск по папкам (§14, B25: только force_refresh / пустой список; что обошли — в лог)
         if not versions or force_refresh:
-            search_roots = []
-            for drive in get_logical_drives():
-                search_roots.extend([
-                    Path(drive) / "Program Files",
-                    Path(drive) / "Program Files (x86)",
-                    Path(drive) / "Autodesk",
-                ])
-            for root_path in search_roots:
-                if not root_path.exists():
-                    continue
-                try:
-                    for item in root_path.iterdir():
-                        if not item.is_dir():
-                            continue
-                        if "3ds Max" in item.name or "3dsMax" in item.name:
-                            if any(kw in item.name.lower() for kw in cls.EXCLUDE_KEYWORDS):
-                                continue
-                            max_exe = item / "3dsmax.exe"
-                            if max_exe.exists():
-                                ver_match = re.search(r'(\d{4})', item.name)
-                                ver = ver_match.group(1) if ver_match else "unknown"
-                                cls._add_version_from_path(item, ver, versions, found_paths)
-                            else:
-                                for sub_item in item.iterdir():
-                                    if sub_item.is_dir() and (sub_item / "3dsmax.exe").exists():
-                                        ver_match = re.search(r'(\d{4})', sub_item.name)
-                                        ver = ver_match.group(1) if ver_match else "unknown"
-                                        cls._add_version_from_path(sub_item, ver, versions, found_paths)
-                except PermissionError:
-                    continue
+            search_roots = max_detect.search_roots(get_logical_drives())
+            for found_root, ver in max_detect.discover_roots(search_roots, log=log_message):
+                cls._add_version_from_path(found_root, ver, versions, found_paths)
 
         # Удаление дубликатов
         unique_versions = {}
@@ -455,7 +428,8 @@ class InstallWorker(QThread):
                 continue
 
             if self.block_if_running and is_max_running():
-                self.log.emit("⛔ Установка прервана: 3ds Max запущен.")
+                # §14 (B26): не молчаливый `break`, а строки отчёта на остаток + фиксация отката
+                self._abort_for_running_max(idx, total, success_count, installed_names)
                 break
 
             # Проверка перезаписи: если файл уже установлен, но флаг перезаписи True, то всё равно устанавливаем
@@ -517,6 +491,35 @@ class InstallWorker(QThread):
             self._create_notification_script(startup, installed_names)
 
         self.finished.emit(success_count)
+
+    # §14 (B26): причина в «Отчёте установки» для файлов, до которых не дошли
+    ABORT_REASON = "не установлено: 3ds Max запущен — установка прервана"
+
+    def _abort_for_running_max(self, index: int, total: int, success_count: int,
+                               installed_names: List[str]):
+        """§14 (B26): прерывание при запущенном Max — без молчаливого обрыва.
+
+        На каждый оставшийся файл — строка «Отчёта установки» с причиной, прогресс
+        доводится до максимума. Уже установленное до прерывания не откатывается:
+        каждый файл установлен целиком и прошёл техпроверку (`verify_install`) —
+        это явно фиксируется в «Журнале» (было: `break` без строк и без фиксации).
+        """
+        remaining = max(total - index, 0)
+        self.log.emit(f"⛔ Установка прервана: 3ds Max запущен. "
+                      f"Не установлено файлов: {remaining} (с позиции {index + 1} из {total}).")
+        for rest_index in range(index, total):
+            rest_name = Path(self.files[rest_index]).name
+            ext = Path(rest_name).suffix.lower() or "неизвестно"
+            self.report.emit(rest_name, ext, "", False, self.ABORT_REASON)
+            self.progress.emit(rest_index + 1)
+        if success_count > 0:
+            names = ", ".join(installed_names)
+            self.log.emit(f"ℹ️ Откат не требуется: до прерывания установлено и проверено "
+                          f"файлов — {success_count} ({names}); они записаны полностью "
+                          f"и остаются в системе.")
+        else:
+            self.log.emit("ℹ️ До прерывания ничего не установлено — откат не требуется.")
+        self.log.emit("ℹ️ Закройте 3ds Max и повторите установку оставшихся файлов.")
 
     def _create_notification_script(self, startup_dir: Path, installed_files: List[str]):
         startup_dir = Path(startup_dir)
@@ -612,7 +615,12 @@ def help_text() -> str:
         "    стандартные папки 3ds Max;",
         "  • «Обновить список версий» — повторный поиск установленных версий 3ds Max;",
         "  • «Открыть папку скриптов» — открыть папку scripts выбранной версии;",
-        "  • логи и реестр установок: %LOCALAPPDATA%\\AutoDeploy.",
+        "  • логи: %LOCALAPPDATA%\\AutoDeploy\\logs (install_log.txt, install_debug.log,",
+        "    error_log.txt); реестр установок и DropToMax: %LOCALAPPDATA%\\AutoDeploy;",
+        "    каталог данных можно перенести переменной окружения 3DSM_DATA_DIR;",
+        "  • логи при перезапуске не стираются: сессия дописывается, старые файлы ротируются",
+        "    (3 архивные копии по 1 МБ);",
+        "  • второй экземпляр программы не запускается — показывается сообщение.",
         "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
@@ -663,7 +671,7 @@ class MainWindow(QMainWindow):
         self.timer = QTimer()
         self.timer.timeout.connect(self.check_max_state)
         self.timer.start(1000)
-        clear_logs()
+        start_log_session()
         log_message("Программа запущена с правами администратора", "SYSTEM")
         self.check_max_state()
         self.worker: Optional[InstallWorker] = None
@@ -1079,10 +1087,12 @@ class MainWindow(QMainWindow):
             if reply == QMessageBox.Yes:
                 self.worker.terminate()
                 self.worker.wait()
+                _INSTANCE_LOCK.release()
                 event.accept()
             else:
                 event.ignore()
         else:
+            _INSTANCE_LOCK.release()
             event.accept()
 
 # --- Точка входа ---

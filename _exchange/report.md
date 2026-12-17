@@ -63,7 +63,10 @@
 * Сборка: `build_exe.py --no-pause` → rc 0; `OUT\build.log` — `system_requirements.json`
   (`--add-data`), `GitHub\icon\icon.ico`; `3DSM_Launcher.exe --check` — rc 0 (Python 3.15.2,
   PySide6 6.12.1, psutil 7.2.2), `--version` — rc 0 («3ds Max Script Manager 1.0 (3DSM)»).
-* Релиз: `gh release upload v1.0 … --clobber`; `gh release view v1.0` — 2 ассета, не draft;
+* Релиз: `gh release upload v1.0 … --clobber` (вывод не появился — команда «молчала»);
+  `gh release view v1.0 --json` — 2 ассета, не draft, размеры 13 032 888 / 48 596 052 Б и
+  `updatedAt` 12:40Z (новые); SHA-256 локальных `.exe` совпали с digest ассетов
+  (`266335f8…`, `f9e3783d…`) → `v1.0` перезалит, `v1.0.1` не понадобился.
   `git push`; `.exe` в git не попали (`OUT/` в `.gitignore`), `git status` чистый.
 * Шаблон: AST OK (1285 строк); на пустом примере во `%TEMP%` — `--version` («My Application
   1.0 (MyApp)»), `--help`, `--check` (rc 0), `LAUNCHER_TITLE`/`APP_EXE_NAME`/`log_path` из
@@ -87,7 +90,7 @@
 ---RETURN---
 STATUS: ok
 CHANGED_FILES: screenshots/01_main_window.png, 02_installed.png, 03_environment.png, 04_scene.png, 05_health.png, 06_estimate.png, 07_about.png, 08_help.png, 09_launcher.png (04_estimate/05_about/06_help/07_launcher удалены), README.md, memory-bank/backlog.md, changelog.md, changelog_arch.md, project-map.md, project-map_arch.md, requirements-audit.md, _exchange/report.md (вне git: OUT/3Ds_Max_Script_Manager.exe, OUT/3DSM_Launcher.exe, OUT/build.log, стартовый пакет на изучение/стартовый лаунчер/*)
-VALIDATION: 9 скриншотов сняты PrintWindow и просмотрены (палева нет); build_exe.py rc 0 (48 596 052 / 13 032 888 Б, build.log с JSON и иконкой); 3DSM_Launcher.exe --check/--version rc 0; gh release upload v1.0 --clobber + gh release view (2 ассета, не draft); git push, git status чистый; шаблон — AST 1285 строк, --version/--help/--check на пустом примере rc 0; временные файлы и test/_shot26.py удалены
+VALIDATION: 9 скриншотов сняты PrintWindow и просмотрены (палева нет); build_exe.py rc 0 (48 596 052 / 13 032 888 Б, build.log с JSON и иконкой); 3DSM_Launcher.exe --check/--version rc 0; gh release upload v1.0 --clobber + gh release view --json (2 ассета, не draft, sha256 совпал); git push, git status чистый; шаблон — AST 1285 строк, --version/--help/--check на пустом примере rc 0; временные файлы и test/_shot26.py удалены
 NEXT_ACTION: Проверить релиз v1.0 на GitHub (ассеты обновлены) и при желании — .py в живом 3ds Max (B33).
 ---END---
 

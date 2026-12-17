@@ -708,3 +708,54 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
 документации»; версия DirectX у GPU не проверяется; эвристика сцены — по узлам и классам,
 реальное потребление RAM не измеряется; версии 2020 и 2025+ в справочник не добавлялись (нет
 уверенных данных); скриншоты вкладки не делались.
+
+### 5.16 Стартовый пакет: аудит и план §16–§19 (17.12.2026)
+
+* **Что сделано (§15):** только аудит и план — сборка `.exe`, выкладка на GitHub и лаунчер
+  **не реализовывались**. Разбор `стартовый пакет на изучение\` (48 файлов, 373 235 Б,
+  только чтение) — в `memory-bank/starter-kit-audit.md`: `_exe\` (kit-сборщик 972 стр.,
+  `MIN_PYTHON=(3,10)`, автопоиск точек входа, лончер по `launcher` в имени, hidden-import
+  из AST, flet_web, иконка, `OUT\build.log`, повтор при `0xC0000142`, pip внутри нет,
+  `--add-data` **нет**); `_github-kit\` (`github_config.py`: токен из `GITHUB_TOKEN`/`.env`
+  → `GH_TOKEN`, `masked()`, `run_gh()`, `check_auth()`; скриншоты экрана и окна; `icon\`;
+  `templates\python-ci.yml`); `_Starter-kit\` (`templates\*` совпадают с нашими по SHA-256,
+  `workflow.md` в проекте новее); `wrk\` (не копируется); `примеры из других программ\`
+  (лаунчеры ArtFlow/PixForge на tkinter: `REQUIRED_PACKAGES` из кода через `ast`,
+  `pip install --user --upgrade`, лог, skip-файл, CLI `--check`/`--install`; сборщик
+  PixForge 586 стр.; `ArtFlow_launcher.spec`).
+* **Факты 17.12.2026 (только чтение):** Python 3.15.2; `pyinstaller` 6.22.3 в 3.15.2;
+  `gh` 2.105.0, `gh auth status` → NikiFils (keyring), active; `git` есть, `remote` нет,
+  ветка `master`; Pillow и `uppercut-windows-window-capture` установлены; в
+  `_github-kit\.env` только `REMOTE_PC_MCP_TOKEN` (`GITHUB_TOKEN` не задан — `run_gh()`
+  откажет, `gh` при этом авторизован через keyring); токены не выводились.
+* **Выбранные варианты:** сборка — кит `_exe\` целиком (A), выкладка — кит `_github-kit\`
+  + `gh release create` (A), лаунчер — отдельная программа на tkinter по образцу (A);
+  альтернативы и обоснование — `starter-kit-audit.md` §6.
+* **Риски (решить в §16–§19):** нет `--add-data` → `system_requirements.json` в `.exe`
+  (рекомендация: автодобавление `--add-data "<корень>\*.json;."` в скопированном
+  `_exe\build_exe.py`); имя `.exe` из имени папки (`3Ds_Max_Script_Manager.exe`);
+  иконки нет; `python-ci.yml` ищет `test_*.py`, а наши тесты — `test\_check*.py`
+  (папка в `.gitignore`); `.gitignore` без `*.spec`; `GitHub/` закрыт (в §17 убрать,
+  если он станет частью репозитория).
+* **План §16–§19 (B29–B32 в `backlog.md`):**
+  1. **§16 / B29 — сборка `.exe` в `OUT\`:** скопировать `_exe\` в корень;
+     `py -3 _exe\build_exe.py --dry-run` (цель одна: `main.pyw` → `OUT\<Имя>.exe`, без
+     консоли); решить `--add-data` для `system_requirements.json`; собрать и **проверить
+     запуск** (окно, 5 вкладок, оценка системы читает справочник из `_MEIPASS`); лог
+     `OUT\build.log`; иконка — если Заказчик положит `.ico` в `_github-kit\icon\`.
+  2. **§17 / B30 — выкладка на GitHub (`GitHub\`):** скопировать `_github-kit\` **без
+     `.env`**, создать `GitHub\.env.example`/`.env` (токен вписывает Заказчик); `.gitignore`
+     — убрать `GitHub/`, добавить `*.spec`; `gh repo create <Имя> --private --source .
+     --remote origin --push`; релиз `gh release create v1.0 "<exe>" --title v1.0
+     --generate-notes`; скриншоты `screenshot_window.py` в `screenshots\`; README с
+     картинками; CI — по решению Заказчика.
+  3. **§18 / B31 — лаунчер `3DSM_launcher.pyw`:** tkinter-установщик зависимостей
+     (`REQUIRED_PACKAGES` в `main.pyw`, `ast`), проверка установленного, `pip install
+     --user --upgrade`, лог и skip-файл, окно + CLI `--check`/`--install`/`--help`;
+     сборка `py -3 _exe\build_exe.py --only launcher` → `OUT\<Имя>_launcher.exe`; «Запустить»
+     — по решению Заказчика.
+  4. **§19 / B32 — проверка окружения в `main.pyw`:** поверх `_module_present`/
+     `_fail_missing_module` — сообщение «не хватает библиотек: …; запустите лаунчер
+     `3DSM_launcher.pyw` (или `3DSM_launcher.exe`)»; `APP_VERSION` не менять.
+  Зависимости: §17 после §16 (нужен `.exe` для релиза); §19 после §18 (нужно имя лаунчера);
+  §18 и §16 независимы (сборка лаунчера — тем же сборщиком).

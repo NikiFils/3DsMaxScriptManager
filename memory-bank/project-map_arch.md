@@ -264,3 +264,20 @@ C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет да�
    лицензию: Max 2022 — `License Error … NOT_CHECKED_OUT`, Max 2024 — таймаут (см.
    `requirements-audit.md` §5.14).
 
+
+## §15: строки `project-map.md` §4 (перенесено 17.12.2026, задача §15)
+
+Дословно из `project-map.md` §4 перед сокращением до лимита 12 КБ (в живом файле — одна сводная строка):
+
+| `scene_analysis.py` | §12 (B18): анализ сцены `.max` через `3dsmaxbatch.exe` + зонд `SceneMissingPlugIns`; подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `health_check.py` | §12: проверка работоспособности в запущенном Max (процесс, лог, файлы); подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `environment_scan.py` | §11 (B19): скан окружения Max (рендеры, плагины, мосты, софт, патчи); подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `installers.py` | `Installer` (`can_handle`/`install`/`uninstall`), `Target`, `Report`, `InstallRecord`, обработчики + `UnknownInstaller`, `HANDLERS`, `install_file`/`uninstall_record`, `verify_install`, защита путей, `DluInstaller`; подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `compat.py` | §9: `find_manifest`/`read_manifest` (`SeriesMin`/`SeriesMax`), `script_hint`, `check(file, version) -> CompatVerdict`; предупреждение, не запрет; без Qt | Cline (по задаче) |
+| `maxdrop.py` | §9: аудит drag-and-drop, `prepare_drop_folder`, `DROP_EXTS`; без Qt | Cline (по задаче) |
+| `registry_store.py` | §8: `load`/`save` (атомарно), `normalize_entry`, `add(paths=...)`, `remove`, `is_installed`, `remove_keys_for_paths`, `registry_paths`; без Qt | Cline (по задаче) |
+| `inventory.py` | §8 (B17): `Component`, `KIND_LABELS`, `scan_installed`/`scan_target`/`scan_packages`, `find_by_name`, `remove_foreign`, `RemovalResult`; своё / «вне программы»; без Qt | Cline (по задаче) |
+| `max_detect.py` | §14 (B25): `is_excluded_name`, `is_valid_max_root`, `discover_roots`; §10 (B16): `detect_versions`, `registry_candidates`, `user_locale_dir`; без Qt | Cline (по задаче) |
+| `max_versions.py` | §10 (B16): матрица `KNOWN_VERSIONS` 9.0/9 … 29.0/2027, переводы номер↔год, битность, локали (LCID), кандидаты путей; без Qt | Cline (по задаче) |
+| `single_instance.py` | §14: именованный мьютекс `CreateMutexW`, `SingleInstanceLock`, `default_name`, `show_already_running`; без Qt | Cline (по задаче) |
+| `log_manager.py` | §14: `data_dir()`, `log_dir()`, `append`, `rotate`, `session_marker`/`append_marker`; без Qt | Cline (по задаче) |

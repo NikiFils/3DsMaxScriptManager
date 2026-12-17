@@ -15,51 +15,35 @@
 
 ## Записи
 
-## 17.12.2026 — §13: оценка системы под 3ds Max и под сцену (B20 закрыта)
+## 17.12.2026 — §15: аудит стартового пакета (exe / GitHub / лаунчер) + план §16–§19
 
-* **Аудит источников железа (только чтение).** (A) только `platform`/`psutil` — без GPU → отказ;
-  (B) WMI `Win32_VideoController` через PowerShell → медленно и внешний процесс; (C) **реестр
-  Windows (`winreg`, stdlib) + `psutil` + `platform`** — **выбран**; (D) DXGI через `ctypes` →
-  сложный COM. Марка CPU — `ProcessorNameString`; видеокарты —
-  `…\Control\Class\{4d36e968-…}\000N`: `DriverDesc` + `HardwareInformation.qwMemorySize` (старый
-  `MemorySize` — REG_DWORD, у ≥ 2 ГБ переполнен — не используется). Виртуальные адаптеры (RDP,
-  зеркала, Basic Display, VMware/Parsec/AnyDesk/Citrix…) отсеиваются по имени; дубли схлопываются.
-* **Факт на машине (17.12.2026):** Windows 10 (10.0.19045) 64-bit, Intel Core i7-14700KF
-  (20 ядер / 28 потоков), RAM 63.8 ГБ, NVIDIA GeForce RTX 4080 SUPER 16.0 ГБ VRAM (+ 4 виртуальных
-  адаптера — отсеяны), диски C: 573.5/953.2 ГБ, D: 174.9/465.8, E: 432.3/1862.9.
-* `system_requirements.json` (новый, schema 1): требования Autodesk для 2014, 2021, 2022, 2023,
-  2024 — ОС (сборка), RAM/рекомендуемая, CPU-порог (пометка `cores_evidence: "оценка"` — Autodesk
-  число ядер не задаёт), GPU/VRAM/DirectX, диск; у каждой версии `source` и `evidence:
-  документация`; общая пометка `checked_note` — онлайн-сверка не выполнена (autodesk.com 403,
-  web.archive.org 429). Версии 2020 и 2025+ не добавлялись — «нет данных», без выдумок.
-* `system_estimate.py` (новый, 963 стр., без Qt): `SystemInfo`/`GpuInfo`/`DiskInfo`,
-  `collect_system` (подмены `gpu_entries`/`disks`/`memory`), `is_virtual_gpu`, `read_gpu_registry`,
-  `gpus_from_entries`, `load_requirements`/`available_versions`/`requirements_for`,
-  `estimate_for_max(version)` → `SystemEstimate` (потянет / на пределе / не потянет / нет данных;
-  детали по ОС, RAM, CPU, GPU, диску «что / требуется / есть / оценка / примечание»; понимает `26.0`),
-  `estimate_for_scene(scene_info)` → `SceneEstimate` (класс нагрузки по узлам 20 000/150 000 и
-  тяжёлым подсистемам в именах классов; ориентир RAM 8/16/32 ГБ; нет анализа/ошибка/пустая сцена →
-  «недостаточно данных»), `heavy_subsystems`, `format_system_estimate`, `format_scene_estimate`;
-  оговорка «оценка, не гарантия» (`DISCLAIMER`) в каждом результате.
-* `main.pyw` (1413 → 1582 стр.): пятая вкладка «🖥 Оценка системы» — строка железа, «🎯 Версия
-  3ds Max» (установленные + справочник, подписи «(установлена)»/«(справочник)»), «🔄 Обновить
-  железо» (`refresh_system_estimate`), «🧮 Оценить систему» (`run_system_estimate`, пересчёт при
-  смене версии), вердикт и таблица 5 колонок «Параметр / Требуется / Есть / Оценка / Примечание»,
-  блок «🎬 Оценка сцены» (`run_scene_estimate`, автообновление после анализа сцены), оговорка
-  «оценка, не гарантия»; прежние 4 вкладки не менялись; справка — новый раздел.
-* **Вердикты на машине Заказчика:** 2024 — потянет, 2022 — потянет, 2014 — потянет; 2020 — нет
-  данных (версии нет в справочнике).
-* Проверено: headless `test\_check13.py` — **145/145** (справочник, GPU-разбор, `collect_system`
-  реальный и с подменами, вердикты ok/tight/low/unknown по каждому параметру, нет версии → «нет
-  данных», оценки сцены: нет анализа / ошибка / timeout / пустая / лёгкая / средняя / тяжёлая /
-  RAM 0 / недостающие плагины, отчёты, справочник не изменён, Qt не импортирован); smoke UI
-  offscreen `test\_smoke13.py` — **48/48** (5 вкладок, список версий, реальное железо, сценарии
-  «потянет/на пределе/не потянет/нет данных», «Обновить железо», автооценка сцены после анализа,
-  справка и «О программе», `APP_VERSION` = 1.0). Временные файлы удалены.
-* Память: `requirements-audit.md` §5.15 + §2 (треб. 7 — закрыто); `backlog.md` — B20 закрыта
-  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§11 (дословно, лимит 12 КБ);
-  `project-map.md` — `system_estimate.py`, `system_requirements.json`, вкладка, проверки.
-  Git: коммит §13; `old\`, `test\` в коммит не попали; `git status` чистый.
+* **Аудит `стартовый пакет на изучение\` (48 файлов, 373 235 Б) — только чтение, ничего не
+  запускалось, `.env`/токены не выводились.** `_exe\` — универсальный `build_exe.py`
+  (972 стр., `MIN_PYTHON=(3,10)`, автопоиск `*.pyw`/`*.py`, лончер по `launcher` в имени,
+  hidden-import из AST + `COMMON_HIDDEN_IMPORTS`, правило `flet_web`, иконка из корня или
+  `_github-kit\icon\`, лог `OUT\build.log`, повтор при `0xC0000142`, pip внутри нет,
+  **ключа `--add-data` нет**); `_github-kit\` — `github_config.py` (токен из
+  `GITHUB_TOKEN`/`.env` → `GH_TOKEN`, `masked()`, `run_gh()`, `check_auth()`),
+  `screenshot.py`, `screenshot_window.py` (PrintWindow, `uppercut-windows-window-capture`),
+  `icon\`, `templates\` (`python-ci.yml` и др.); `_Starter-kit\` — `templates\*` совпали с
+  нашими по SHA-256, `workflow.md` в проекте новее; `wrk\` — не копируется; `примеры из
+  других программ\` — лаунчеры ArtFlow (923 стр.) и PixForge (958 стр.): tkinter, список
+  `REQUIRED_PACKAGES` из кода через `ast`, `pip install --user --upgrade`, лог, skip-файл,
+  CLI `--check`/`--install`, сборщик PixForge (586 стр.), `ArtFlow_launcher.spec`.
+* **Факты (17.12.2026):** Python 3.15.2; `pyinstaller` **6.22.3** установлен в 3.15.2;
+  `gh` **2.105.0**, `gh auth status` → NikiFils (keyring), active; `run_gh()` пока
+  откажет: в `_github-kit\.env` только `REMOTE_PC_MCP_TOKEN`, `GITHUB_TOKEN` не задан;
+  `git remote` нет, ветка `master`; Pillow и `uppercut` установлены.
+* **Выбранные варианты:** сборка — кит `_exe\` (копировать целиком, `py -3
+  _exe\build_exe.py`); выкладка — кит `_github-kit\` + `gh release create` (`.exe` никогда
+  не в git); лаунчер — отдельный `3DSM_launcher.pyw` на tkinter. Риски для §16: нет
+  `--add-data` (наш `system_requirements.json`), имя `.exe` из имени папки, иконки нет,
+  CI ищет только `test_*.py`.
+* Создан `memory-bank\starter-kit-audit.md`; `requirements-audit.md` §5.16 (план §16–§19);
+  `backlog.md` — B29–B32; `project-map.md` — `стартовый пакет на изучение\`,
+  `starter-kit-audit.md`, строка сборки; `.gitignore` — `стартовый пакет на изучение/`.
+  Архивы: `changelog_arch.md` +§13, `project-map_arch.md` — 12 строк §4 (лимиты 12 КБ
+  соблюдены). Коммит §15; пакет в git не попал.
 
 ## 17.12.2026 — §12: анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)
 
@@ -111,4 +95,5 @@
 > техпроверка» (§10 — лимит 12 КБ); «16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты
 > `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта» и «17.12.2026 — §14:
 > второй экземпляр, логи без усечения + ротация, B25, B26» (§11 — лимит 12 КБ);
-> «17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)» (§12 — лимит 12 КБ).
+> «17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)» (§12 — лимит 12 КБ);
+> «17.12.2026 — §13: оценка системы под 3ds Max и под сцену (B20 закрыта)» (§15 — лимит 12 КБ).

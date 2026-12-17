@@ -1,93 +1,104 @@
-# Отчёт §13 — Оценка системы под версию 3ds Max и под сцену (B20)
+# Отчёт §15 — Аудит стартового пакета (exe/GitHub/лаунчер) + план §16–§19
 
-> **Scope Warning:** изменено/создано > 5 файлов — `system_estimate.py` (новый, 963 стр.),
-> `system_requirements.json` (новый), `main.pyw` (1413 → 1582 стр.), `memory-bank/`
-> (requirements-audit, backlog, backlog_arch, changelog, changelog_arch, project-map,
-> project-map_arch), `_exchange/report.md`; тесты `test\_check13.py` / `test\_smoke13.py` — в
-> `test\` (в коммит не идут). `old\` не тронут; `APP_VERSION` = 1.0 не менялся.
+> **Scope Warning:** изменено/создано > 5 файлов — `memory-bank/starter-kit-audit.md` (новый,
+> 28.9 КБ), `memory-bank/requirements-audit.md` (§5.16), `memory-bank/backlog.md` (B29–B32),
+> `memory-bank/changelog.md` + `changelog_arch.md`, `memory-bank/project-map.md` +
+> `project-map_arch.md`, `.gitignore`, `_exchange/report.md`. Код не менялся; `APP_VERSION`
+> = 1.0; `OUT\`, `GitHub\`, `screenshots\` пусты; стартовый пакет не изменён.
 
 ## 0. Pre-flight
 
-Трассировка: `main.pyw:637-872` (`setup_ui`, `QTabWidget` — 4 вкладки), `load_versions`,
-`on_scene_analysis_finished`, `scene_analysis.py:182-226` (`SceneAnalysisResult`: `nodes`,
-`classes`, `missing`, `status`), `max_versions.internal_to_year`, `max_detect.detect_versions`.
-Источники железа (факт машины, 17.12.2026): `psutil` (RAM 63.8 ГБ, 20 ядер / 28 потоков, диски
-C/D/E), `platform` + `sys.getwindowsversion` (Windows 10, 19045), реестр `winreg` — марка CPU
-(`ProcessorNameString` → Intel i7-14700KF) и GPU (`Control\Class\{4d36e968-…}`: `DriverDesc` +
-`HardwareInformation.qwMemorySize` → RTX 4080 SUPER 16 ГБ; `MemorySize` переполнен; виртуальные
-адаптеры RDP/DameWare/Basic Display отсеяны). Конфликты: окно уже с 4 вкладками → пятая вкладка
-(существующие не трогал); `__init__` инициализирует вкладки по порядку →
-`refresh_estimate_versions()` после `load_versions()`. Аудит (4 варианта): (A) только
-`platform`/`psutil` — без GPU → отказ; (B) WMI через PowerShell — медленно, внешний процесс →
-отказ; (C) **реестр Windows + `psutil` + `platform`** — **выбран** (stdlib, быстро, факт на
-машине); (D) DXGI через `ctypes` — сложный COM → отказ.
+Трассировка: `стартовый пакет на изучение\` — 48 файлов / 373 235 Б, 5 папок (`_exe` 7,
+`_github-kit` 17, `_Starter-kit` 21, `wrk` 2, `примеры из других программ` 4). Прочитаны
+`_exe\build_exe.py` (972 стр.), `README.md` (19 КБ), `.clinerules`, `.bat`/`.ps1`;
+`_github-kit\github_config.py` (149 стр.), `README.md` (30 КБ), `.clinerules`,
+`INSTRUCTIONS_FOR_*`, `screenshot*.py`, `templates\*`, `icon\README.md`; `_Starter-kit\`
+(`templates\*` — сверка SHA-256 с нашими: совпали 5/5; `workflow.md` в проекте новее);
+`wrk\`; примеры — `ArtFlow_launcher.pyw` (923 стр.), `PixForge_launcher.pyw` (958),
+`build_exe.py` (586), `ArtFlow_launcher.spec`. Конфликты: лимиты памяти —
+`changelog.md` 12 166 Б и `project-map.md` 12 154 Б у потолка 12 288 Б, `backlog.md`
+6 518 Б; поэтому **сначала** архивы (`changelog_arch.md` +§13 дословно;
+`project-map_arch.md` +12 строк §4), потом сокращение и правки. Наш `.clinerules\workflow.md`
+и `.gitignore` от набора отличаются — не перезаписывались. Стартовый пакет в git не
+входил (`?? стартовый пакет…`) → добавлен в `.gitignore`. Варианты (по 4 на каждую цель,
+сравнение — `starter-kit-audit.md` §6): сборка — (A) кит `_exe\` **выбран**, (B) свой
+сборщик по образцу PixForge, (C) ручной PyInstaller/`.spec`, (D) GitHub Actions;
+выкладка — (A) `_github-kit\` + `gh release create` **выбран**, (B) токен в URL remote,
+(C) REST API вручную, (D) `.exe` в git; лаунчер — (A) отдельная программа на tkinter по
+образцам ArtFlow/PixForge **выбран**, (B) на PySide6, (C) `.bat`/`.ps1`, (D) только
+предупреждение в `main.pyw`.
 
 ## 1. Что изменено
 
 | Файл | Что |
 |---|---|
-| `system_estimate.py` (новый, 963 стр., без Qt) | `SystemInfo`/`GpuInfo`/`DiskInfo`, `collect_system` (подмены `gpu_entries`/`disks`/`memory`), `is_virtual_gpu`, `read_gpu_registry`/`gpus_from_entries`, `load_requirements`/`available_versions`/`requirements_for`, `estimate_for_max` → `SystemEstimate` (ok/tight/low/unknown + `CheckDetail` по ОС/RAM/CPU/GPU/диску), `estimate_for_scene` → `SceneEstimate` (класс нагрузки по узлам 20 000/150 000 и тяжёлым подсистемам; ориентир RAM 8/16/32 ГБ; нет данных → «недостаточно данных»), `heavy_subsystems`, `format_system_estimate`/`format_scene_estimate`, `DISCLAIMER` («оценка, не гарантия») |
-| `system_requirements.json` (новый) | справочник Autodesk: 2014, 2021, 2022, 2023, 2024 (ОС/сборка, RAM мин/рек, CPU-порог «оценка», GPU/VRAM/DirectX, диск), `source`, `evidence: документация`, `checked_note` (онлайн-сверка не выполнена: autodesk.com 403, web.archive.org 429); 2020/2025+ — нет данных, без выдумок |
-| `main.pyw` | вкладка «🖥 Оценка системы»: строка железа, версия (установленные + справочник), «🔄 Обновить железо», «🧮 Оценить систему» (+ пересчёт при смене версии), вердикт, таблица 5 колонок «Параметр / Требуется / Есть / Оценка / Примечание», блок «🎬 Оценка сцены» (автообновление после анализа), оговорка; справка — раздел; 4 прежние вкладки не менялись |
-| `memory-bank/` | `requirements-audit.md` §5.15 + §2 (треб. 7 — закрыто); `backlog.md` — B20 закрыта (дословно в `backlog_arch.md`); `changelog_arch.md` — +§11 (лимит 12 КБ); `changelog.md` — §13; `project-map.md`/`_arch` — новые файлы, вкладка, проверки |
+| `memory-bank\starter-kit-audit.md` (новый) | карта пакета по папкам (что за файлы, как устроены); разбор лаунчеров/сборщиков; варианты + выбор; карта «что откуда брать»; факты pyinstaller/gh/доступа; риски; план §16–§19 |
+| `memory-bank\requirements-audit.md` | §5.16: аудит + план §16–§19 (B29–B32), риски, зависимости задач |
+| `memory-bank\backlog.md` | B29 (§16 сборка .exe), B30 (§17 GitHub), B31 (§18 лаунчер), B32 (§19 предупреждение); B28 не тронута; 7 954 Б ≤ 8 КБ |
+| `memory-bank\changelog.md` / `changelog_arch.md` | запись §15 сверху; §13 дословно → архив (9 632 Б); ссылка на архив обновлена |
+| `memory-bank\project-map.md` / `project-map_arch.md` | `стартовый пакет на изучение\` (только чтение), `starter-kit-audit.md`, строка сборки `.exe`, `.gitignore`, §9, §10 п.8; 12 строк §4 дословно → архив (11 566 Б) |
+| `.gitignore` | + `стартовый пакет на изучение/` (пакет в git не идёт) |
+| `_exchange\report.md` | этот отчёт |
 
 ## 2. Почему так
 
-* **Реестр Windows для GPU** — без новых зависимостей (`winreg`), быстро и точно (RTX 4080 SUPER,
-  16 ГБ из `qwMemorySize`); WMI/PowerShell — внешний процесс, DXGI — COM-маршалинг.
-* **Виртуальные адаптеры отсеиваются:** RDP-сессия показывает 4 «видеокарты» (Remote Display,
-  DameWare Mirror, Basic Display) — без фильтра VRAM была бы неверной.
-* **Справочник — отдельный JSON с пометками:** требования — данные, а не код; у версии свой
-  `source`, спорные поля — «оценка» (Autodesk число ядер не задаёт); 2020 и 2025+ не выдумывались —
-  «нет данных». Онлайн-сверка недоступна (403/429) — это написано прямо в справочнике.
-* **Оценка сцены — эвристика** по тому, что реально даёт `scene_analysis` (узлы, классы, недостающие
-  плагины): класс нагрузки + ориентир RAM; нет анализа — «недостаточно данных». «Оценка, не
-  гарантия» — в каждом результате и в UI.
-* Только чтение; `APP_VERSION` = 1.0; `old\`/`test\` не в коммите.
+* **Кит, а не свой код:** `_exe\build_exe.py` уже умеет автопоиск `main.pyw`, `--windowed`,
+  hidden-import из AST (`PySide6`, `psutil`), `--dry-run`, `OUT\build.log`, повтор при
+  `0xC0000142`; правило кита запрещает обход. Свой сборщик (как в примере PixForge) —
+  дублирование с зашитыми именами.
+* **Выкладка — только `gh release create`:** `.exe` в git нельзя; токен — из `.env`/`GITHUB_TOKEN`
+  → `GH_TOKEN` (`github_config.py`), в логи только `masked()`.
+* **Лаунчер на tkinter:** он нужен ровно тогда, когда PySide6 не установлен; tkinter —
+  часть Python, 0 новых зависимостей, код-образец (ArtFlow/PixForge) есть.
+* **Сначала архивы, потом сокращение** — правило лимитов: `changelog_arch.md` и
+  `project-map_arch.md` пополнены дословно, потом живые файлы сокращены/дополнены.
+* **Пакет — только чтение:** ничего не запускалось, `.env` не печатался (только имена
+  ключей), `old\`/`test\` не тронуты, `.py`/`.dlo…` (B27/B28) не трогались.
 
 ## 3. Как проверено
 
-* **Факт машины:** Windows 10 19045, i7-14700KF (20 ядер / 28 потоков), 63.8 ГБ RAM, RTX 4080 SUPER
-  16 ГБ, C: 573.5/953.2 ГБ → **2024 — потянет, 2022 — потянет, 2014 — потянет**; 2020 — «нет
-  данных» (версии нет в справочнике).
-* headless `test\_check13.py` — **145/145** (справочник: файл/пометки/версии/битый путь/JSON/формат;
-  GPU: `qwMemorySize` против переполненного DWORD, виртуальные адаптеры, дубли; `collect_system`
-  реальный и с подменами; `estimate_for_max`: потянет/на пределе/не потянет по каждому параметру, нет
-  версии → «нет данных», `26.0` → 2024, поле без чисел → «нет данных», пустые данные → unknown;
-  `estimate_for_scene`: нет анализа / ошибка / timeout / пустая сцена / лёгкая / средняя / тяжёлая /
-  RAM 0 / недостающие плагины; отчёты; справочник не изменён, Qt не импортирован).
-* smoke UI offscreen `test\_smoke13.py` — **48/48** (5 вкладок, список версий, реальное железо,
-  сценарии на подменённом железе, «нет данных» по 2020, «Обновить железо», автооценка сцены после
-  анализа, справка, «О программе», `APP_VERSION` = 1.0).
-* Регрессия: `test\_check12.py` — **123/123**; синтаксис `main.pyw`/`system_estimate.py` — OK.
-  `test\_smoke12.py` ждёт 4 вкладки и не правился (правило `test\`) — актуальная проверка UI в
-  `_smoke13.py`.
-* Чек-лист интерфейса: «О программе»/«Справка» из меню (`F1`), версия из `app_meta.py`, строка
-  версии не менялась. Лимиты: backlog 6.5 КБ, changelog 12.2 КБ, project-map 12.2 КБ (≤ 12 КБ =
-  12 288 Б); архивы пополнены. Временные файлы удалены.
+* **Факты (только чтение):** Python 3.15.2 (`C:\Python315\python.exe`); `pyinstaller`
+  **6.22.3** установлен в 3.15.2 (`pip show`, код 0; `find_spec('PyInstaller')` → True);
+  `PySide6` 6.12.1, `psutil` 7.2.2; `gh` **2.105.0** → `gh auth status`: «Logged in to
+  github.com account NikiFils (keyring)», active; `git` есть, `remote` нет, ветка `master`;
+  Pillow импортируется; `uppercut-windows-window-capture` установлен.
+* **Доступ к `_github-kit`:** `.env` есть (84 Б), ключ только `REMOTE_PC_MCP_TOKEN`;
+  `GITHUB_TOKEN` не задан → `github_config.run_gh()` вернёт «Токен не задан» (для §17:
+  `gh` уже авторизован через keyring, либо PAT в `GitHub\.env`). Токены не выводились.
+* **Стартовый пакет не изменён:** 48 файлов / 373 235 Б / SHA-256 свода
+  `6222eee2cb9b5b11f6248f7c9983c4c562ad2e471300af94f24ccc3018bda486` — до и после аудита
+  совпал; `OUT\`, `GitHub\`, `screenshots\` — пусты; `APP_VERSION` = 1.0 (не менялся).
+* **Лимиты памяти:** backlog 7 954 Б (≤ 8 192), changelog 9 632 Б, project-map 11 566 Б
+  (≤ 12 288); архивы пополнены дословно до сокращения.
+* **Сверка шаблонов:** `_Starter-kit\templates\*` = наши `templates\*` (SHA-256, 5/5).
+* Временные файлы проверок (`_tmp_*.py/.txt`) удалены; `git status --short` — пусто.
 
 ## 4. Ручная проверка
 
-1. `py -3 main.pyw` → вкладка «🖥 Оценка системы» → «Версия 3ds Max» (2024/2022/2014 «(установлена)»)
-   → «🧮 Оценить систему» → «Вердикт: потянет — все проверенные параметры в норме (оценка, не
-   гарантия)» и таблица 5 строк; «🔄 Обновить железо» — перечитать.
-2. Вкладка «🎬 Анализ сцены» → «Проверить сцену» (при пакетной лицензии) → на вкладке «Оценка
-   системы» автоматически появится «🎬 Оценка сцены» (класс нагрузки, ориентир RAM, вердикт).
-3. `py -3 -c "import system_estimate as se; print(se.estimate_for_max('2024').summary_line())"` →
-   `3ds Max 2024: потянет — … (оценка, не гарантия)`.
+1. Открыть `memory-bank\starter-kit-audit.md` — §6 варианты, §7 «что откуда брать», §8 факты.
+2. `py -3 -m pip show pyinstaller` → 6.22.3; `gh --version` → 2.105.0; `gh auth status` →
+   NikiFils.
+3. `git log --oneline -3` — коммит §15; `git status --short` — пусто.
 
 ## 5. Не делалось / осталось
 
-* Онлайн-сверка требований Autodesk (403/429) — справочник помечен «по документации»; числа стоит
-  выборочно сверить Заказчику при случае (правится один JSON).
-* DirectX-версия GPU не проверяется; фактическое потребление RAM сценой не измеряется (эвристика по
-  узлам/классам из анализа сцены).
-* Версии 2020 и 2025+ в справочник не добавлялись (нет уверенных данных) → «нет данных».
-* Скриншоты вкладки не делались (`screenshots\` пустая). B28 не трогалась.
+* **Не реализовывались** (по задаче): сборка `.exe`, выкладка на GitHub, лаунчер,
+  правки `main.pyw`; `OUT\`, `GitHub\`, `screenshots\` не наполнялись; CI не добавлялся.
+* **Решить до §16:** нет `--add-data` у kit-сборщика → `system_requirements.json` в `.exe`
+  (рекомендация: в скопированном `_exe\build_exe.py` автодобавлять `--add-data "<корень>\*.json;."`);
+  имя `.exe` (`3Ds_Max_Script_Manager.exe` или `--name 3DSM`); иконки нет (`.ico` кладёт
+  Заказчик); в `.gitignore` нет `*.spec` (добавить); `python-ci.yml` ищет `test_*.py` —
+  наши тесты `test\_check*.py` в `.gitignore` (шаг CI будет пропущен — нужен ли CI?).
+* **Решить до §17:** имя репозитория (без пробелов); токен — `gh` через keyring или PAT в
+  `GitHub\.env`; `GitHub/` убрать из `.gitignore`, если он станет частью репозитория; тег
+  релиза (`v1.0` или `v1.0.0`); скриншоты — отдельной подзадачей.
+* **Решение Заказчика:** кнопка «Запустить» в лаунчере (как у PixForge) или только
+  установка (как у ArtFlow).
+* `APP_VERSION` 1.0 не менялась; поднимать — только Заказчику перед релизом.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: system_estimate.py (новый), system_requirements.json (новый), main.pyw, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md
-VALIDATION: _check13.py 145/145; _smoke13.py 48/48; _check12.py 123/123; факт машины: 2024/2022/2014 — потянет, 2020 — нет данных; лимиты памяти соблюдены; временные файлы удалены
-NEXT_ACTION: Заказчик открывает вкладку «🖥 Оценка системы» и при случае сверяет числа справочника system_requirements.json с документацией Autodesk (онлайн-сверка 17.12.2026 недоступна: 403/429)
+CHANGED_FILES: memory-bank/starter-kit-audit.md (новый), memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, .gitignore, _exchange/report.md
+VALIDATION: 48 файлов / 373 235 Б / SHA-256 6222eee2… совпал до и после; pyinstaller 6.22.3 (3.15.2), gh 2.105.0 (auth: NikiFils), git есть (remote нет, master); лимиты: backlog 7 954 / changelog 9 632 / project-map 11 566 Б; OUT\GitHub\screenshots пусты; токены не выводились; временные файлы удалены
+NEXT_ACTION: Заказчик решает 3 вопроса для §16–§18 (имя репозитория, иконка .ico, кнопка «Запустить» в лаунчере) и запускает §16 — сборку .exe китом `_exe\`
 ---END---

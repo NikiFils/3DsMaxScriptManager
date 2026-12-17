@@ -422,4 +422,15 @@ GUI-деплойер скриптов для 3ds Max (Python + PySide6): нах�
    вкладками; `launcher.pyw` — About/Help в шапке справа, «Запустить 3ds Max Script Manager»
    disabled без Python/пакетов; `tools\tools\*.py --help` — код 0.
 
+## §26: перенесено из `project-map.md` §3 (дословно)
 
+## 3. Структура папок
+
+```text
+Корень (§16–§20, минимум): main.pyw, launcher.pyw, app_meta.py, requirements.txt,
+system_requirements.json, build.bat, build_exe.py, README.md (§19+§17); папки: deployer\ (13 модулей),
+old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — §19), build\ (временная,
+удалена), GitHub\ (только icon\icon.ico — §20), screenshots\ (7 снимков — §23), tools\ (набор
+скриншотов, скрипты в tools\tools\ — §23/§24), memory-bank\, _exchange\, .clinerules\, templates\, стартовый пакет на изучение\;
+дерево до §10 — project-map_arch.md §3; old\ и test\ — только чтение; GitHub\ (иконка) — не наполнять.
+```

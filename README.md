@@ -29,10 +29,12 @@
 ![Главное окно](screenshots/01_main_window.png)
 
 Снимки лежат в `screenshots\`: `01_main_window.png` (вкладка «Установка»),
-`02_installed.png` (вкладка «Удаление»), `03_environment.png` (вкладка «Окружение Max»),
-`04_estimate.png` (вкладка «Оценка системы»), `05_about.png` («О программе»),
-`06_help.png` («Справка»), `07_launcher.png` (лаунчер). Данные на снимках вымышленные
-(3ds Max 2024 в `C:\TestMax\...`) — реальные пути и имена пользователя не показываются.
+`02_installed.png` («Удаление»), `03_environment.png` («Окружение Max»), `04_scene.png`
+(«Анализ сцены»), `05_health.png` («Проверка работоспособности»), `06_estimate.png`
+(«Оценка системы»), `07_about.png` («О программе»), `08_help.png` («Справка»),
+`09_launcher.png` (лаунчер). Данные на снимках вымышленные (3ds Max 2024/2022 в
+`C:\TestMax\...`, файлы `DemoScript.ms`, `DemoMacro.mcr`, `DemoPlugin.dlu`, `SampleBundle`,
+Demo-железо) — реальные пути и имена пользователя не показываются.
 Окно снимается через Win32 `PrintWindow` инструментом `tools\` (скрипты — в
 `tools\tools\`; правила — `.clinerules\screenshots.md`).
 

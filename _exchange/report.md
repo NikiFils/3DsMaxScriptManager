@@ -1,111 +1,93 @@
-# Отчёт §25 — `.py` в 3ds Max (обёртка `python.ExecuteFile`), плагины §23, сверка справочника
+# Отчёт §26 — скриншоты без палева, пересборка `.exe`, релиз `v1.0`, шаблон-рыба лаунчера
 
-> **Scope Warning:** > 5 файлов: `deployer\installers.py`, `main.pyw`, `README.md`,
-> `system_requirements.json`, память (`requirements-audit.md`, `backlog*.md`, `changelog.md`,
-> `project-map*.md`), `_exchange\report.md`; тест `test\_check25.py` создан, прогнан и удалён.
-> Дополнительно: в git **не был закоммичен §24** (правки §24 висели в рабочем дереве) — они вошли
-> в тот же коммит. Скриншоты не переснимались, `.exe` не пересобирался, `APP_VERSION` 1.0 не
-> менялся; `old\`, `test\` (данные), `OUT\`, `GitHub\`, `стартовый пакет на изучение\` не трогались.
+> **Scope Warning:** > 5 файлов: `screenshots\*.png` (9), `README.md`, `OUT\*.exe` (вне git),
+> память (`backlog.md`, `changelog.md`, `changelog_arch.md`, `project-map.md`,
+> `project-map_arch.md`, `requirements-audit.md`), `_exchange\report.md`; вне проекта —
+> `стартовый пакет на изучение\стартовый лаунчер\*` (4 файла, в `.gitignore`).
+> Код программы/лаунчера не менялся, `APP_VERSION` 1.0 не менялась, лицензия не трогалась.
 
 ## 0. Pre-flight
 
-Трассировка (до правок): `deployer\installers.py:807` (`HANDLERS`), `:529–530` `DluInstaller.
-EXTENSIONS` (8 расширений — **уже §23, B28**), `:546–600` `DluInstaller.install/uninstall`,
-`:349–385` `PyInstallerFile`, `:264–281` `_write_macro_wrapper` (`.ms` → `fileIn (getDir #scripts
-…)`), `:924–927` `verify_install` (`.mcr`-обёртка `.ms`), `:857–877` `_uninstall_handler_for`;
-`main.pyw:243–244` `QUEUE_EXTENSIONS` (15, `.dlo/.dlr/.dle/.dla/.gup` есть), `:693` справка «Куда
-устанавливается»; `README.md:16`; `system_requirements.json:7` `checked_note`;
-`deployer\max_detect.py:522–536` (`scripts` = `<root>\scripts`, `usermacros` — пользователя);
-`test\_check13.py:52` (стиль тестов: `mkdtemp` в `test\`).
+Трассировка (до правок): `screenshots\` — 7 PNG §23; `tools\tools\screenshot_window.py`
+(`capture_window`, `find_window`, `save_png`); `main.pyw:248` `_INSTANCE_LOCK`, `:257`
+`run_as_admin()`, `:261–269` `DATA_DIR`/`REGISTRY_FILE` (из `3DSM_DATA_DIR`), `:351–391`
+`MaxDetector.get_versions`, `:1329–1360` `refresh_installed_table` (`scan_installed`),
+`:1400–1441` `refresh_environment_table` (`environment_scan.scan_environment`), `:1533–1567`
+`refresh_health_table` (`health_check.collect_items`), `:1642–1684` `refresh_system_estimate`
+(`system_estimate.collect_system`), `:736–770` `InfoDialog` (2 вкладки), `:810–832`
+`MainWindow.__init__`; `launcher.pyw` (tkinter); `build_exe.py` (`EXTRA_DATA_FILES`,
+`ICON_DIR`); GitHub: `gh 2.105.0`, `v1.0` (2 ассета, не draft), ветка `master`.
 
-Конфликты/решения: 1) задача §25 (A) исходит из «`.dlo/…` → `UnknownInstaller`», но §23 (B28) их
-уже добавил — код **не менялся**, только подтверждён тестами; 2) `.py`-обёртка не может называться
-`<имя>.mcr` — заняла бы `.mcr` одноимённого `.ms` → суффикс `_py`; 3) имя файла с пробелом/цифрой/
-кириллицей ломает идентификатор MAXScript → `_py_macro_name` (латиница/цифры/`_`, crc32, `py_`);
-4) `getDir #scripts` в `.ms`-обёртке может не совпасть с `target.scripts` (`<root>\scripts`) — для
-`.py` взят **абсолютный путь** установленного файла; 5) без лицензии живьём не проверить.
-Варианты: (A) `.mcr` + `python.ExecuteFile` — **выбран**; (B) `.ms`-лаунчер в `scripts`;
-(C) Startup-лаунчер; (D) оставить только копирование; (E) регистрация через `pymxs`.
+Выбор: **A.** драйвер `test\_shot26.py` (временный) с подменами + живое окно + `PrintWindow` —
+**выбран** (как §23); offscreen `widget.grab()` — без рамки/заголовка; `screenshot.py` (весь
+экран) — палево. **B.** `py -3 build_exe.py --no-pause`. **C.** коммит `§26` + push +
+`gh release upload v1.0 --clobber` (не выйдет — `v1.0.1`). **D.** шаблон — копия `launcher.pyw`
+с блоком НАСТРОЙКИ и метаданными из `app_meta.py` (полная логика сохранена, проверено на
+пустом примере).
 
 ## 1. Что изменено
 
-* `deployer\installers.py:26–38` — `import re, zlib`; `:18–22` — докстринг §25 (B27).
-* `:292–343` — `PY_MACRO_SUFFIX`, `_py_macro_name`, `_write_py_macro_wrapper` (`.mcr`:
-  `macroScript <имя>_py`, `category:"AutoDeploy"`, `try ( python.ExecuteFile "<путь>" ) catch
-  ( messageBox … )`).
-* `:411–486` — `PyInstallerFile`: `.py` → `scripts` + `.mcr` в `usermacros` при `target.usermacros`
-  (`Report.dest = [.py, .mcr]`, реестр `type=script`, `paths` — оба); `uninstall` удаляет `.py` и
-  обёртку (в т. ч. по старой записи, где в реестре только `.py`), `.mcr` от `.ms` не трогает.
-* `:1030–1033` — `verify_install`: для `PyInstallerFile` требует `.mcr` (если есть `usermacros`).
-* `main.pyw:693–696` — справка «Куда устанавливается» (`.ms/.mse` — `.mcr`-обёртка; `.py` — макрос
-  `<имя>_py` → `python.ExecuteFile`); `README.md:16` — строка «Установка».
-* `system_requirements.json:7` — в `checked_note` попытка §25 (403/429/капча) — числа не менялись.
-* Память: `requirements-audit.md` (§5.25: аудит, варианты, что не проверено), `backlog.md` (B27
-  закрыта, новый B33), `backlog_arch.md` (B27 дословно), `backlog_frozen.md` (B27 убран),
-  `changelog.md` (§25), `project-map.md` (§1/§2/§4/§10; п. 3–12 → `project-map_arch.md`).
+* `screenshots\` — 9 новых PNG: `01_main_window` (Установка), `02_installed`, `03_environment`,
+  `04_scene` (Анализ сцены), `05_health` (Проверка работоспособности), `06_estimate`
+  (Оценка системы, 3ds Max 2024), `07_about`, `08_help` (окно с двумя вкладками),
+  `09_launcher`; старые `04_estimate/05_about/06_help/07_launcher` удалены.
+* `README.md:31–37` — раздел «Скриншоты» (9 файлов, вымышленные данные).
+* `OUT\3Ds_Max_Script_Manager.exe` — 48 596 052 Б, `OUT\3DSM_Launcher.exe` — 13 032 888 Б,
+  `OUT\build.log` (вне git); `build\`, `__pycache__` удалены.
+* `стартовый пакет на изучение\стартовый лаунчер\` (вне git): `launcher_template.pyw`
+  (1285 строк), `README.md`, `app_meta_example.py`, `requirements_example.txt`.
+* Память: `backlog.md` (§26), `changelog.md` (§26, §24/§23 → `changelog_arch.md`),
+  `project-map.md` (§1/§2/§3/§4/§10; дерево §3 → `project-map_arch.md`),
+  `requirements-audit.md` §5.26.
 
 ## 2. Почему так
 
-* **Аудит `.py`.** У Max свой Python-хост; `fileIn` читает файл как MAXScript (B24), поэтому `.py`
-  из `scripts` сам не запускается. Штатный вход из MAXScript — `python.ExecuteFile "<путь>"`
-  (`python.Execute` — строка кода); `pymxs`/`maxplus` — обратное направление, запуск файла не
-  решает; Startup Max исполняет только `.ms`. Онлайн-документация недоступна (help.autodesk.com
-  403) → опора на известный интерфейс MAXScript, **живьём не проверено** (нет лицензии).
-* **Выбран (A) `.mcr` + `python.ExecuteFile`** — как у `.ms`: макрос категории AutoDeploy виден в
-  Customize, сам `.py` остаётся копией в `scripts`, ошибка запуска — `try/catch` с сообщением,
-  поведение остальных типов не меняется. (B) `.ms`-лаунчер — работает через Run Script, но без
-  макроса; (C) Startup — автозапуск, его не просили; (D) без изменений — неудобно; (E) `pymxs` —
-  всё равно нужен `.ms`-старт. B–E задокументированы, не реализованы.
-* **Суффикс `_py` и `_py_macro_name`** — не затирать `.mcr` одноимённого `.ms` и дать годный
-  идентификатор MAXScript; crc32 стабилен → `uninstall` и `verify_install` находят ту же обёртку.
-* **Абсолютный путь** — не зависит от того, что вернёт `getDir #scripts` (для `.ms` это отдельный
-  вопрос, занесён в B33, существующее поведение не менялось).
-* **Сверка справочника** — autodesk.com/help.autodesk.com 403, web.archive.org 429, DuckDuckGo —
-  капча, Bing — пусто/не по теме → числа не менялись, «оценка» осталась, попытка отмечена в JSON.
-* **Лимиты памяти:** `project-map.md` перерос 12 КБ → п. 3–12 §10 дословно в `project-map_arch.md`.
+* **Скриншоты.** Окно искали по **PID** своего процесса: заголовок «3ds Max Script Manager»
+  носит и окно IDE (имя папки проекта) — первый прогон снял IDE, кадры отбракованы и
+  пересняты. Данные — вымышленные (`C:\TestMax\...`, 3ds Max 2024/2022, `DemoScript.ms`,
+  `DemoMacro.mcr`, `DemoPlugin.dlu`, `SampleBundle`, Demo-железо), реестр — фейковый
+  `registry.json` в temp, лаунчер — из копии в `C:\TestMax\Launcher`
+  (`LOCALAPPDATA` → `C:\TestMax\AppData\Local`); `C:\TestMax` после съёмки удалён.
+* **Шаблон лаунчера.** Взят рабочий `launcher.pyw` (логика проверена в §18–§24), из него
+  вычищено всё 3DSM: блок НАСТРОЙКИ (главный файл, имя `.exe`, `requirements.txt`, иконка-
+  кандидаты, `MIN_PYTHON`, лог, суффикс заголовка), метаданные из `app_meta.py` с fallback
+  (`APP_EXE_NAME`/`APP_DATA_DIR`/`APP_DESCRIPTION` необязательны), `DATA_DIR_ENV` =
+  `<APP_NAME>_DATA_DIR`, иконка — из списка кандидатов.
+* **Лимиты памяти:** `changelog.md` перерос 12 КБ → §24/§23 дословно в `changelog_arch.md`;
+  `project-map.md` — §3 в `project-map_arch.md`, живые разделы сжаты (итог ≤ 12 КБ).
 
 ## 3. Как проверено
 
-* `test\_check25.py` (headless, удалён): **81/81**. Плагины: 5 расширений × (`can_handle ≥ 0.8`,
-  выбор `DluInstaller` не `Unknown`, `install` → `plugins`, реестр `plugin`/путь, `verify_install`,
-  `uninstall`), пакет `.gup` с `PackageContents.xml` → `ApplicationPlugins\TestBundle` (реестр
-  `package`, пропажа манифеста ловится, `uninstall` папки), регресс `.ms/.mse/.mcr/.mzp/.dll/.dlm/
-  .dlu/.dlt/.flt/.txt/.zip`. `.py`: `can_handle 0.9`, `_py_macro_name` (простое/пробел/цифры/
-  кириллица — годный и стабильный), установка → `scripts\tool.py` + `usermacros\tool_py.mcr`
-  (содержимое: `macroScript tool_py`, `AutoDeploy`, `python.ExecuteFile "<абсолютный путь>"`,
-  `try/catch/messageBox`, нет `fileIn`), `verify_install` (и пропажа `.mcr`), реестр +
-  `uninstall_record`, старая запись без `.mcr`, цель без `usermacros`, `My Tool.py`, `.ms` и `.py`
-  рядом (два разных `.mcr`, удаление `.py` не трогает `.ms`, `.ms`-обёртка по-прежнему
-  `fileIn (getDir #scripts …)`). Справочник: 2015–2020/2025–2027 — «оценка», числа не менялись,
-  `checked_note` с §23/§25 и «не выполнена». `main.pyw` — AST: `QUEUE_EXTENSIONS` 15, справка про
-  `python.ExecuteFile`; `APP_VERSION = "1.0"`; `PySide6` не импортирован.
-* Обёртка просмотрена глазами (вывод в `test\` → прочитан → удалён): синтаксис MAXScript валиден
-  по структуре, путь с двойными `\\`.
-* Уборка: `test\_check25.py`, `test\_out25.txt`, `test\sdm25_*` удалены; `__pycache__` не создавался
-  (`-B`); `APP_VERSION` не менялся. Память: backlog 6 637 Б, changelog 10 858 Б, project-map 11 952 Б.
+* Скриншоты: 9 PNG сняты `PrintWindow` (не одноцветные), **каждый просмотрен** — реальных
+  путей, `C:\Users`, `D:\Vibe Coding`, имён пользователя в кадрах нет.
+* Сборка: `build_exe.py --no-pause` → rc 0; `OUT\build.log` — `system_requirements.json`
+  (`--add-data`), `GitHub\icon\icon.ico`; `3DSM_Launcher.exe --check` — rc 0 (Python 3.15.2,
+  PySide6 6.12.1, psutil 7.2.2), `--version` — rc 0 («3ds Max Script Manager 1.0 (3DSM)»).
+* Релиз: `gh release upload v1.0 … --clobber`; `gh release view v1.0` — 2 ассета, не draft;
+  `git push`; `.exe` в git не попали (`OUT/` в `.gitignore`), `git status` чистый.
+* Шаблон: AST OK (1285 строк); на пустом примере во `%TEMP%` — `--version` («My Application
+  1.0 (MyApp)»), `--help`, `--check` (rc 0), `LAUNCHER_TITLE`/`APP_EXE_NAME`/`log_path` из
+  `app_meta.py`; временная папка удалена. Регресс проекта: `main.pyw`/`launcher.pyw` не
+  менялись, `git diff` по версии пуст.
+* Уборка: `test\_shot26.py`, `test\sdm26_*`, `%TEMP%\lt26_*`, черновые `_*.txt`, `C:\TestMax`
+  удалены; `__pycache__`/`build\` удалены.
 
 ## 4. Ручная проверка
 
-1. Открыть 3ds Max 2022/2024 (с лицензией), установить любой `.py` через программу → в
-   `…\ENU\usermacros` появился `<имя>_py.mcr`, в `…\scripts` — сам `.py`.
-2. Customize → Customize User Interface → категория «AutoDeploy» → макрос `<имя>_py` → назначить
-   на кнопку/панель, нажать: Python-скрипт выполняется; при ошибке — окно «Не удалось запустить…».
-3. Проверить кириллицу в tooltip (UTF-8 в `.mcr`) — если «кракозябры», занести в B33.
+1. Открыть `screenshots\01_main_window.png` … `09_launcher.png` — нужные окна, данные вымышленные.
+2. `OUT\3DSM_Launcher.exe --check` / `--version` — код 0; `3DSM_Launcher.exe` — окно лаунчера.
+3. GitHub → Releases → `v1.0`: ассеты `3Ds_Max_Script_Manager.exe`, `3DSM_Launcher.exe` обновлены.
+4. `стартовый пакет на изучение\стартовый лаунчер\README.md` — как подключить шаблон.
 
 ## 5. Не делалось / осталось
 
-* **Живьём не проверено (нет лицензии):** `python.ExecuteFile` в Max 2022/2024, загрузка
-  `usermacros\*_py.mcr`, UTF-8 в `.mcr`, абсолютный путь при переносе/апгрейде Max → долг **B33**.
-* `.ms`-обёртка использует `getDir #scripts` — совпадение с `target.scripts` (`<root>\scripts`) не
-  проверялось живьём (тоже в B33; поведение `.ms` в §25 не менялось).
-* Скриншоты не переснимались, `.exe` не пересобирался, на GitHub ничего не выкладывалось (по
-  условию задачи). `§24` не был закоммичен ранее — закоммичен вместе с §25.
+* Живая проверка `.py` в 3ds Max 2022/2024 — по-прежнему не делалась (нет лицензии) → B33.
 * `APP_VERSION` 1.0 не менялась; рекомендаций по версии нет.
 
----
-RETURN---
+---RETURN---
 STATUS: ok
-CHANGED_FILES: deployer/installers.py, main.pyw, README.md, system_requirements.json, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/backlog_frozen.md, memory-bank/changelog.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md (+ закоммичены висевшие правки §24: launcher.pyw, .clinerules/screenshots.md, tools/, _screenshots/ удалён)
-VALIDATION: test/_check25.py 81/81 (плагины .dlo/.dlr/.dle/.dla/.gup → DluInstaller: plugins / ApplicationPlugins / реестр / verify / uninstall; .py → scripts + usermacros/<имя>_py.mcr с python.ExecuteFile, verify/uninstall/старая запись/имя с пробелом/.ms рядом; справочник «оценка» и checked_note; main.pyw по AST; APP_VERSION = 1.0); обёртка просмотрена; временные файлы и тест удалены; память: backlog 6 637 Б, changelog 10 858 Б, project-map 11 952 Б
-NEXT_ACTION: Проверить .py в живом 3ds Max 2022/2024 (макрос в Customize → скрипт запускается) — B33.
+CHANGED_FILES: screenshots/01_main_window.png, 02_installed.png, 03_environment.png, 04_scene.png, 05_health.png, 06_estimate.png, 07_about.png, 08_help.png, 09_launcher.png (04_estimate/05_about/06_help/07_launcher удалены), README.md, memory-bank/backlog.md, changelog.md, changelog_arch.md, project-map.md, project-map_arch.md, requirements-audit.md, _exchange/report.md (вне git: OUT/3Ds_Max_Script_Manager.exe, OUT/3DSM_Launcher.exe, OUT/build.log, стартовый пакет на изучение/стартовый лаунчер/*)
+VALIDATION: 9 скриншотов сняты PrintWindow и просмотрены (палева нет); build_exe.py rc 0 (48 596 052 / 13 032 888 Б, build.log с JSON и иконкой); 3DSM_Launcher.exe --check/--version rc 0; gh release upload v1.0 --clobber + gh release view (2 ассета, не draft); git push, git status чистый; шаблон — AST 1285 строк, --version/--help/--check на пустом примере rc 0; временные файлы и test/_shot26.py удалены
+NEXT_ACTION: Проверить релиз v1.0 на GitHub (ассеты обновлены) и при желании — .py в живом 3ds Max (B33).
 ---END---
+

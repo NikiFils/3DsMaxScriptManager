@@ -1003,5 +1003,39 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
   справочник: «оценка» и `checked_note`; `main.pyw` по AST, `app_meta`, без Qt). Временные файлы
   и `test\_check25.py` удалены.
 
+### §5.26 — §26: скриншоты без палева, пересборка `.exe`, релиз `v1.0`, шаблон лаунчера
+
+* **Требования не менялись:** `requirements.txt` (`PySide6>=6.6`, `psutil>=5.9`) и
+  `system_requirements.json` (числа/«оценка») — как в §25; онлайн-сверка не повторялась.
+  `APP_VERSION` = 1.0 не менялась, лицензия — `No license` (без `LICENSE`).
+* **Скриншоты (§26 A).** Снимались живым окном (не offscreen) через Win32 `PrintWindow`
+  (`tools\tools\screenshot_window.py`), драйвер — временный `test\_shot26.py` (удалён):
+  `IsUserAnAdmin` → 1 (без UAC), `single_instance.acquire` → пустой лок, `3DSM_DATA_DIR` →
+  временная папка в `test\`, подмена `MaxDetector.get_versions`, `inventory.scan_installed`,
+  `environment_scan.scan_environment`, `system_estimate.collect_system`,
+  `health_check.build_context` / `check_item`, вымышленный результат анализа сцены и
+  фейковый `registry.json` (`C:\TestMax\...`, 3ds Max 2024/2022, `DemoScript.ms`,
+  `DemoMacro.mcr`, `DemoPlugin.dlu`, `SampleBundle`, Demo-железо). Окно искали по PID
+  (`find_window(pid=...)`): заголовок «3ds Max Script Manager» имеет и окно IDE — первый
+  прогон снял IDE и был отбракован. 9 PNG: 6 вкладок, «О программе», «Справка», лаунчер
+  (копия в `C:\TestMax\Launcher`, `LOCALAPPDATA` → `C:\TestMax\AppData\Local`). Каждый кадр
+  просмотрен: реальных путей/имён пользователя нет.
+* **Сборка (§26 B).** `py -3 build_exe.py --no-pause` (PyInstaller 6.22.3): `OUT\3Ds_Max_Script_Manager.exe`
+  48 596 052 Б (`--windowed`, `PySide6`/`psutil`, `--add-data system_requirements.json;.`),
+  `OUT\3DSM_Launcher.exe` 13 032 888 Б (`tkinter`), иконка `GitHub\icon\icon.ico`; `OUT\build.log`;
+  `3DSM_Launcher.exe --check` rc 0, `--version` rc 0; `build\`, `__pycache__` удалены.
+* **Релиз (§26 C).** Коммит `§26` + `git push`; `gh release upload v1.0 … --clobber` — оба `.exe`
+  перезалиты; `gh release view v1.0` — 2 ассета, не draft. `.exe` в git не идут (`OUT/`).
+* **Шаблон лаунчера (§26 D).** `стартовый пакет на изучение\стартовый лаунчер\` (вне git):
+  `launcher_template.pyw` (из `launcher.pyw`; блок НАСТРОЙКИ: `MAIN_SCRIPT_NAME`,
+  `APP_EXE_NAME_OVERRIDE`, `REQUIREMENTS_NAME`, `ICON_CANDIDATES`, `ICON_PNG_CANDIDATES`,
+  `MIN_PYTHON`/`MIN_PYTHON_TEXT`, `LOGS_SUBDIR`, `LOG_NAME`, `LAUNCHER_TITLE_SUFFIX`; метаданные —
+  из `app_meta.py` с fallback, `APP_EXE_NAME`/`APP_DATA_DIR`/`APP_DESCRIPTION` необязательны,
+  `DATA_DIR_ENV` = `<APP_NAME>_DATA_DIR`), `README.md`, `app_meta_example.py`,
+  `requirements_example.txt`. Проверено: AST (1285 строк), `--version` («My Application 1.0
+  (MyApp)»), `--help`, `--check` (rc 0, пакеты из `requirements.txt`), `LAUNCHER_TITLE`,
+  `APP_EXE_NAME`, `log_path` — на пустом примере во `%TEMP%`, папка удалена.
+
+
 
 

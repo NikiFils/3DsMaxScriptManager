@@ -1,93 +1,90 @@
-# Отчёт §11 — Окружение 3ds Max (B19)
+# Отчёт §12 — Анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18)
 
-> **Scope Warning:** изменено/создано > 5 файлов — `environment_scan.py` (новый), `main.pyw`,
-> `memory-bank/` (requirements-audit, backlog, backlog_arch, changelog, changelog_arch,
-> project-map, project-map_arch), `_exchange/report.md`. `old\`, `test\` — не тронуты.
+> **Scope Warning:** изменено/создано > 5 файлов — `scene_analysis.py` (новый, 882 стр.),
+> `health_check.py` (новый, 408 стр.), `main.pyw` (1143 → 1413 стр.), `memory-bank/`
+> (requirements-audit, backlog, backlog_arch, changelog, changelog_arch, project-map,
+> project-map_arch), `_exchange/report.md`; тесты `test\_check12.py` / `test\_smoke12.py` —
+> в `test\` (в коммит не идут). `old\` не тронут; `APP_VERSION` = 1.0 не менялся.
 
 ## 0. Pre-flight
 
-Трассировка: `inventory.py` (скан папок Max — **не** трогаем), `max_detect.py:217-218`
-(`UNINSTALL_KEYS` — образец чтения Uninstall), `compat.py:147` (`read_manifest` —
-`PackageContents.xml`), `main.pyw:559-673` (`setup_ui`, один QVBoxLayout), `main.pyw:541-558`
-(`MainWindow.__init__`), `main.pyw:442-509` (`help_text`).
-Конфликты: окно уже занято (очередь/отчёт/журнал/установленные) → таблица «Окружение» не
-влезает без перестройки → вкладки; `main_layout` стал layout страницы «Скрипты» (прежние
-виджеты — те же атрибуты, поведение не менялось).
-Обоснование: скан окружения — отдельный от `inventory` (там скрипты в папках Max, здесь
-сторонний софт); ловушки — «License Server» есть у BarTender (Seagull) и «MAX» — мессенджер в
-`Program Files\MAX`; поэтому правила по вендору/продукту, а не по слову «max».
-Варианты: (A) только реестр Uninstall; (B) только файловая система; (C) **гибрид: Uninstall +
-известные папки вендоров + `ApplicationPlugins`**; (D) WMI `Win32_Product`/PowerShell.
-**Выбран C**: версии продукта из реестра/манифеста + версии Max из папок (`V-Ray\3ds Max 2024`),
-источник виден у каждого поля, источники подменяются в тестах; D отклонён (медленно, трогает MSI).
+Трассировка: `main.pyw:583-610` (`setup_ui`, `QTabWidget`), `max_detect.detect_versions:564`,
+`environment_scan.scan_environment:565`, `inventory.scan_installed:254`,
+`installers.Target:45`; `%LOCALAPPDATA%\Autodesk\3dsMax\2024 - 64bit\ENU\Network\Max.log` (лог
+Max, факт машины); `MacroScripts\Macro_MissingPlugInEntitiesExplorer.mcr:22` —
+`SceneMissingPlugIns.GetMissingPlugInCount()`.
+Конфликты: окно уже с 2 вкладками → ещё 2 вкладки (не ломаем «Скрипты»/«Окружение Max»);
+анализ идёт минутами → `SceneAnalysisWorker(QThread)`.
+Аудит анализа сцены: (A) офлайн-разбор `.max` — таблицу «class ID ↔ плагин» знает только Max
+→ отказ; (B) лог Max после ручного открытия — «до» не проверить; (C) **вызов
+`3dsmaxbatch.exe`** с MAXScript-зондом `loadMaxFile quiet:true` → `SceneMissingPlugIns.*`
+(только чтение, сцена не сохраняется) — **выбран**; (D) `3dsmaxcmd.exe` — рендер, отказ.
 
 ## 1. Что изменено
 
 | Файл | Что |
 |---|---|
-| `environment_scan.py` (новый, 684 стр., без Qt) | `classify(text)` (вендор/тип/продукт или `None`) + `RULES` (патчи `SP5`/`Service Pack`/`Hotfix`/`Update N`; `BASE_MAX_RE` отсеивает саму Max; `max_years`), `EnvComponent` (`name/vendor/kind/versions/max_versions/paths/sources/display_names` + `kind_label/version/max_version/path/source`), `_Collector` (один продукт = одна строка), `read_uninstall_entries`, `VENDOR_DIRS`, `package_roots`, `scan_environment(entries, env, package_roots_override, vendor_dirs, log)`, `summary/summary_line`, `format_report`, `to_json`, `write_report` |
-| `main.pyw` (1037 → 1143 стр.) | `QTabWidget`: «📦 Скрипты» (весь прежний UI) + «🌍 Окружение Max» (`ENV_COLUMNS`, `env_summary`, `env_table` 7 колонок, `btn_env_refresh`, `btn_env_export`, `refresh_environment_table`, `export_environment_report`); скан при старте; справка — раздел про вкладку |
-| `memory-bank/` | `requirements-audit.md` §5.13 + §2 (треб. 6 — закрыто); `backlog.md` — B19 закрыта (дословно в `backlog_arch.md`); `changelog.md` — запись §11, §9 и §14 дословно в `changelog_arch.md`; `project-map.md` — `environment_scan.py`, вкладки (подробности §4 → `project-map_arch.md`) |
+| `scene_analysis.py` (новый, без Qt) | `build_probe_script`/`parse_probe_output` (`SDM_*`), `batch_command` (`-log -listenerlog -v 3`), `run_probe` (таймаут, stdout+stderr в файл, снятие дерева процессов psutil/taskkill, добивает `3dsmax.exe -batch`), `name_tokens`/`match_missing` (вердикты: не хватает / файл есть, не загружен / другая версия Max / стоит, но не загружен), `installed_patches`, `resolve_max`, `analyze_scene` (статусы ok/load_failed/no_scene/no_max/no_batch/timeout/error, без исключений), `_license_note`, `format_report` |
+| `health_check.py` (новый, без Qt) | `CheckItem`/`CheckContext`/`CheckResult`, `max_processes` (`-batch` не считается), `max_log_candidates`/`latest_max_log` (`…\Network\Max.log`), `build_context`, `collect_items` (реестр + `inventory.scan_installed`), `check_item`/`check_items` (загружен / не видно / файлы на месте / нужна визуальная проверка / файлы не найдены), `summary_line`, `format_report` |
+| `main.pyw` | `SceneAnalysisWorker`; вкладка «🎬 Анализ сцены» (выбор `.max`, «Сравнивать с установленным», «Проверить сцену», таблица 5 колонок, сводка, отчёт в журнал); вкладка «🩺 Проверка работоспособности» (подсказка, таблица 7 колонок с флажками, «Выбрать все»/«Снять выбор»/«Обновить список»/«Проверить отмеченные», статус Max/лог); справка — 2 раздела; `closeEvent` ждёт воркер |
+| `memory-bank/` | `requirements-audit.md` §5.14 + §2 (треб. 5 — закрыто); `backlog.md` — B18 закрыта (дословно в `backlog_arch.md`); `changelog_arch.md` — +§10; `project-map.md`/`_arch` — новые модули, вкладки, проверки |
 
 ## 2. Почему так
 
-* **Три источника, один продукт — одна строка.** Uninstall даёт версии, но не даёт версий Max;
-  папки вендоров дают версии Max (`3ds Max 2024`), но не версии; `ApplicationPlugins` дают
-  `AppVersion` + `SeriesMin/Max` из манифеста. Слияние по `(тип, продукт)` — иначе V-Ray был бы
-  тремя строками; путь из `DisplayIcon\…\uninstall` отброшен (это не место установки).
-* **Неизвестное не выдумываем.** 559 из 599 записей Uninstall — посторонний софт; в список
-  попадает только сматчившееся правилами, исключение — незнакомый пакет из
-  `ApplicationPlugins` (место заведомо относится к Max → тип «пакет»).
-* **Вкладка, а не пункт меню.** Окно 1100×900 уже занято: очередь, отчёт, журнал, таблица
-  установленных; вкладка не ломает сценарий установки и даёт таблице место.
-* **Экспорт одной кнопкой** (`txt`/`json` по фильтру диалога) — для переноса на другой ПК и
-  оценки чужого компьютера; ошибка записи → предупреждение + строка в «Журнал», не исключение.
-* `APP_VERSION` не менялась (`1.0`); скан — только чтение (ни установок, ни изменений).
+* **Только Max знает, чего не хватает сцене.** `.max` — OLE-контейнер без разбираемой таблицы
+  «class ID ↔ плагин»; зонд спрашивает сам Max (`SceneMissingPlugIns`, как стоковый макрос).
+* **`3dsmaxbatch.exe` — лаунчер** (`3dsmax.exe -batch …` через pipe) → ждём файл результата и
+  снимаем всё дерево процессов (иначе остаётся сирота); таймаут обязателен.
+* **Лицензия — не падение.** Живой факт машины: Max 2022 — `License Error … NOT_CHECKED_OUT`
+  (код −8, 7 с), Max 2024 — висит («Not logged in») → снят по таймауту. Модуль отдаёт понятное
+  сообщение (`_license_note`, разбор консоли UTF-16), статус `timeout`/`error`, без исключений.
+* **Проверка — зеркало блокировки установки:** установка/удаление требуют закрытого Max,
+  проверка — запущенного. Честность: где лог Max ничего не пишет (макросы, Startup, `scripts`) —
+  «нужна визуальная проверка», а не выдуманный «загружен». Техпроверка §8 не менялась.
+* Версия `1.0` не менялась; `old\`/`test\` не в коммите.
 
 ## 3. Как проверено
 
-* Аудит машины Заказчика (чтение): Uninstall — 599 записей, 40 совпадений; `Program Files\
-  Autodesk` — 2014/2022/2024 + Maya2024/Composite2014; `ApplicationPlugins` — 16 в ProgramData
-  (манифесты читаются: MAXtoA_2024 5.6.2.0, VRay3dsMax2024 6.10.06, CivilView 1.2.0.0,
-  Advanced Modeling 1.3.0.329, Retopology 1.3.0.935, Curlipse 1.0.33 × 11) + 1 в %APPDATA%.
-* **Живой скан:** 28 компонентов — рендер 3 (V-Ray 4.10.02/6.10.06 — 2014/2022/2024, Chaos
-  Vantage 2.7.0, MAXtoA 5.0.0.93 + 5.6.2.0), плагин 11 (Chaos Scatter, CivilView, Advanced
-  Modeling, Retopology, Curlipse 2014–2024, Relink Bitmaps, nPower/PowerTranslators, Polygon
-  Cruncher, ColorCorrect, Populate Data, Scene Converter), мост 7 (Chaos Cosmos, HDR Light
-  Studio, Substance 3D for 3ds Max 2022, DirectConnect, Revit Interoperability, Inventor Server
-  Engine, Interoperability Engine Manager), софт 5 (Chaos License Server, Unified Login,
-  Backburner, Megarender, Substance 3D Painter), патч 2 (3ds Max 2014 SP5/SP6). Не попали:
-  сама 3ds Max, Photoshop, Adobe Bridge, Maya, Cinema 4D, Composite, Material Library,
-  Seagull License Server.
-* headless `test\_check11.py` — **106/106**; smoke UI offscreen `test\_smoke11.py` — **58/58**
-  (вкладки, 7 колонок, обновление, экспорт json/txt/без расширения/отмена/ошибка записи,
-  справка и «О программе», прежние виджеты, установка `.ms` и реестр, `APP_VERSION` = 1.0).
-  Временные файлы удалены.
-* Чек-лист интерфейса: «О программе»/«Справка» открываются из меню (`F1`), версии — из
-  `app_meta.py`, строка версии не менялась.
-* Память: `backlog.md` 5.9 КБ (≤ 8), `changelog.md` 11.4 КБ (≤ 12), `project-map.md` 12.0 КБ (≤ 12).
+* **Факт машины (17.12.2026):** `3dsmaxbatch.exe` есть у Max 2022 (332 960 Б) и 2024 (158 816 Б),
+  у 2014 нет (появился в 2018.4); `-help` — код 0 (ключи `-log`, `-listenerlog`, `-v`, `-dm`,
+  `-mxsString`). Живой прогон модуля: 2022 — 7 с, ошибка лицензии в сообщении и хвосте консоли;
+  2024 — таймаут 26.7 с, процессов-сирот не осталось (`PROCESSES LEFT: []`).
+* headless `test\_check12.py` — **123/123** (зонд: нет `saveMaxFile`/рендера, экранирование
+  путей; разбор `SDM_*`; вердикты и патчи; `analyze_scene` с заглушкой вместо 3dsmaxbatch
+  на Python: ok/load_failed/timeout/нет результата/нет Max/нет batch/не `.max`/лицензия
+  UTF-16/`compare=False`/автоудаление temp; `health_check`: кандидаты лога, контекст,
+  5 статусов, сводка, отчёт, `collect_items`). Заглушка `.cmd` заблокирована групповой
+  политикой → заглушкой служит `sys.executable`.
+* smoke UI offscreen `test\_smoke12.py` — **54/54** (4 вкладки, анализ через воркер,
+  `compare=False`, таймаут, флажки/выбор, Max запущен/не запущен, справка и «О программе»,
+  `APP_VERSION` = 1.0). Временные файлы удалены.
+* Чек-лист интерфейса: «О программе»/«Справка» из меню (`F1`), версия из `app_meta.py`,
+  строка версии не менялась. Память: backlog 6.1 КБ, changelog 12.2 КБ, project-map 12.2 КБ
+  (≤ лимитов; §10 и архивы пополнены).
 
 ## 4. Ручная проверка
 
-1. `py -3 main.pyw` → UAC → окно; вкладка «🌍 Окружение Max»: 28 строк, сводка «Компонентов: 28
-   (рендер: 3, плагин: 11, мост: 7, софт: 5, патч: 2)».
-2. «🔄 Обновить окружение» — строка в «Журнале»; «💾 Экспорт отчёта» → `environment_report.txt`
-   или `.json` (открыть: раздел «== РЕНДЕР», V-Ray/MAXtoA, «== ПАТЧ» SP5/SP6).
-3. Вкладка «📦 Скрипты» — установка/удаление/таблицы как раньше.
-4. `py -3 -c "import environment_scan as es; print(es.summary_line(es.scan_environment()))"`.
+1. `py -3 main.pyw` → вкладка «🎬 Анализ сцены» → «📁 Выбрать .max» → «🔍 Проверить сцену».
+   При входе в учётную запись Autodesk: таблица «не хватает / стоит, но не загружен / другая
+   версия Max / файл есть, не загружен», сводка и отчёт в «Журнале». Без лицензии — сообщение
+   про лицензию/таймаут (не падает).
+2. Вкладка «🩺 Проверка работоспособности»: запустить 3ds Max → «🔄 Обновить список» →
+   «✅ Выбрать все» → «🩺 Проверить отмеченные» → статусы и примечания; без Max — «файлы на
+   месте» и подсказка «запустите Max».
+3. `py -3 -c "import scene_analysis as sa, health_check as hc; print(sa.STATUS_LABELS['ok'], len(hc.STATUS_LABELS))"`
+   → `анализ выполнен 5`.
 
 ## 5. Не делалось / осталось
 
-* Вендоры вне `RULES` (новый продукт = строка в таблице правил; чужой вендор из папки не
-  показывается); версии продукта у папок без реестра/манифеста не определяются; «годы Max» из
-  имени — эвристика (`PowerTranslators_2021` → 2021).
-* Скриншоты вкладки в `screenshots\` не делались (папка пустая).
-* B28 (`.dlo/.dlr/.dle/.dla/.gup`) и B27 (`.py` в Max) не трогались; B18, B20 — в очереди.
+* Живой разбор сцены на настоящем Max не проверен: на машине нет пакетной лицензии
+  (2022 — License Error, 2024 — висит); проверять Заказчику при входе в учётную запись.
+  Тесты покрывают протокол заглушкой.
+* Офлайн-разбор `.max` не делался (нереалистично); патчи сценой не задаются (справочно из
+  скана окружения); скриншоты вкладок не делались (`screenshots\` пустая); B20 в очереди.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: environment_scan.py (новый), main.pyw, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md
-VALIDATION: _check11.py 106/106; _smoke11.py 58/58; живой скан 28 компонентов; лимиты памяти соблюдены; временные файлы удалены
-NEXT_ACTION: Заказчик проверяет вкладку «Окружение Max» живым запуском (`py -3 main.pyw`); при необходимости новых вендоров — строка в `RULES` (`environment_scan.py`)
+CHANGED_FILES: scene_analysis.py (новый), health_check.py (новый), main.pyw, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md
+VALIDATION: _check12.py 123/123; _smoke12.py 54/54; живой прогон 3dsmaxbatch: 2022 — ошибка лицензии 7 с, 2024 — таймаут 26.7 с, сирот нет; лимиты памяти соблюдены; временные файлы удалены
+NEXT_ACTION: Заказчик открывает «🎬 Анализ сцены» на сцене .max при входе в учётную запись Autodesk (пакетная лицензия) и вкладку «🩺 Проверка работоспособности» при запущенном 3ds Max
 ---END---
-

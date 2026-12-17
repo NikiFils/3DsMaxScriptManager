@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QListWidget, QComboBox, QProgressBar, QTextEdit, QCheckBox, QFileDialog,
     QMessageBox, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QDialogButtonBox, QTabWidget
+    QDialog, QDialogButtonBox, QTabWidget, QLineEdit
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QThread, Slot
 from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
@@ -92,8 +92,20 @@ import max_detect
 # --- Окружение 3ds Max (B19, §11): рендеры, плагины, мосты, софт, патчи — `environment_scan.py` ---
 import environment_scan
 
+# --- Анализ сцены .max (B18, §12): 3dsmaxbatch.exe + MAXScript-зонд — `scene_analysis.py` ---
+import scene_analysis
+
+# --- Проверка работоспособности в запущенном Max (§12): процесс, лог, файлы — `health_check.py` ---
+import health_check
+
 # Колонки таблицы «Окружение Max» (§11, B19)
 ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "Путь", "Источник"]
+
+# Колонки таблицы «Анализ сцены» (§12, B18): что требует сцена и чего не хватает
+SCENE_COLUMNS = ["Плагин / файл", "Класс", "Класс (ID)", "Статус", "Что делать / примечание"]
+
+# Колонки таблицы «Проверка работоспособности» (§12): 0 — флажок выбора
+HEALTH_COLUMNS = ["", "Имя", "Тип", "3ds Max", "Файлы", "Статус", "Примечание"]
 
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
@@ -483,6 +495,25 @@ def help_text() -> str:
         "  • это не скан установленных скриптов в папках Max (он — в таблице «Установленные",
         "    скрипты»); сама 3ds Max и посторонние программы в список не попадают.",
         "",
+        "Вкладка «Анализ сцены» (что нужно сцене .max):",
+        "  • «Выбрать .max» → «Проверить сцену»: запускается 3dsmaxbatch.exe выбранной версии",
+        "    3ds Max (только чтение: сцена не сохраняется, рендер не запускается), Max сам",
+        "    сообщает, каких плагинов сцене не хватает (SceneMissingPlugIns);",
+        "  • таблица: плагин/файл, класс, class id, статус («не хватает» / «стоит, но не",
+        "    загружен» / «файл есть, не загружен» / «стоит для другой версии Max») и что делать;",
+        "  • «Сравнивать с установленным» — сверка с «Окружением Max» и папками plugins/stdplugs;",
+        "  • анализ требует установленного 3ds Max с 3dsmaxbatch.exe (3ds Max 2018.4 и новее);",
+        "    нет Max / нет лицензии / таймаут — понятное сообщение в сводке и «Журнале».",
+        "",
+        "Вкладка «Проверка работоспособности» (3ds Max должен быть ЗАПУЩЕН):",
+        "  • 1) запустите 3ds Max; 2) отметьте скрипты (или «Выбрать все»); 3) «Проверить отмеченные»;",
+        "  • проверяется: процесс 3dsmax.exe, лог Max (…\\Network\\Max.log), файлы на диске;",
+        "  • статусы: «загружен» (имя есть в логе Max), «не видно» (Max запущен, имени в логе нет),",
+        "    «файлы на месте» (Max не запущен), «нужна визуальная проверка» (макросы/Startup/скрипты),",
+        "    «файлы не найдены»;",
+        "  • это обратная сторона блокировки установки: установка и удаление требуют закрытого Max,",
+        "    а проверка — запущенного; автоматическая техпроверка после установки остаётся как была.",
+        "",
         "Проверка совместимости (предупреждение, не запрет):",
         "  • у пакета читается PackageContents.xml (SeriesMin/SeriesMax) и сравнивается",
         "    с выбранной версией 3ds Max;",
@@ -556,6 +587,32 @@ def build_help_dialog(parent=None) -> QDialog:
     return InfoDialog(f"Справка — {APP_TITLE}", help_text(), parent)
 
 
+# --- §12 (B18): анализ сцены .max в отдельном потоке (3dsmaxbatch может идти долго) ---
+class SceneAnalysisWorker(QThread):
+    """Запускает `scene_analysis.analyze_scene` вне UI-потока и отдаёт результат сигналом."""
+
+    finished_result = Signal(object)
+    log = Signal(str)
+
+    def __init__(self, scene_path: str, max_version: str = "", compare: bool = True):
+        super().__init__()
+        self.scene_path = scene_path
+        self.max_version = max_version
+        self.compare = compare
+        self.result: Optional[scene_analysis.SceneAnalysisResult] = None
+
+    def run(self):
+        try:
+            self.result = scene_analysis.analyze_scene(
+                self.scene_path, max_version=self.max_version, compare=self.compare,
+                log=self.log.emit)
+        except Exception as error:                 # анализ не должен ронять окно
+            self.result = scene_analysis.SceneAnalysisResult(
+                scene=str(self.scene_path), status=scene_analysis.STATUS_ERROR,
+                message=str(error))
+        self.finished_result.emit(self.result)
+
+
 # --- Главное окно (возвращён диалог перезаписи) ---
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -568,6 +625,7 @@ class MainWindow(QMainWindow):
         self.load_versions()
         self.refresh_installed_table()
         self.refresh_environment_table()      # §11 (B19): вкладка «Окружение Max»
+        self.refresh_health_table()           # §12: вкладка «Проверка работоспособности»
         self.timer = QTimer()
         self.timer.timeout.connect(self.check_max_state)
         self.timer.start(1000)
@@ -729,6 +787,90 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(env_page, "🌍 Окружение Max")
         self._environment_components: List[environment_scan.EnvComponent] = []
 
+        # --- §12 (B18): вкладка «Анализ сцены» — .max → какие плагины нужны и чего не хватает ---
+        scene_page = QWidget()
+        scene_layout = QVBoxLayout(scene_page)
+        self.scene_summary = QLabel("🎬 Анализ сцены .max: файл не выбран")
+        scene_layout.addWidget(self.scene_summary)
+
+        scene_path_row = QHBoxLayout()
+        scene_path_row.addWidget(QLabel("Сцена .max:"))
+        self.scene_path_edit = QLineEdit()
+        self.scene_path_edit.setReadOnly(True)
+        self.scene_path_edit.setPlaceholderText("выберите файл сцены 3ds Max (*.max)")
+        scene_path_row.addWidget(self.scene_path_edit)
+        self.btn_scene_browse = QPushButton("📁 Выбрать .max")
+        self.btn_scene_browse.clicked.connect(self.choose_scene_file)
+        scene_path_row.addWidget(self.btn_scene_browse)
+        scene_layout.addLayout(scene_path_row)
+
+        scene_buttons = QHBoxLayout()
+        self.chk_scene_compare = QCheckBox(
+            "🔎 Сравнивать с установленным («требуется сцене» vs «стоит у нас»)")
+        self.chk_scene_compare.setChecked(True)
+        self.chk_scene_compare.setToolTip(
+            "Сравнивать недостающие плагины с установленным (скан окружения и папки "
+            "плагинов Max). Снято — только список из Max")
+        scene_buttons.addWidget(self.chk_scene_compare)
+        scene_buttons.addStretch()
+        self.btn_scene_analyze = QPushButton("🔍 Проверить сцену")
+        self.btn_scene_analyze.setToolTip(
+            "Запустить 3dsmaxbatch.exe (только чтение: сцена не сохраняется) и спросить "
+            "Max, каких плагинов сцене не хватает")
+        self.btn_scene_analyze.setEnabled(False)
+        self.btn_scene_analyze.clicked.connect(self.start_scene_analysis)
+        scene_buttons.addWidget(self.btn_scene_analyze)
+        scene_layout.addLayout(scene_buttons)
+
+        self.scene_table = QTableWidget()
+        self.scene_table.setColumnCount(len(SCENE_COLUMNS))
+        self.scene_table.setHorizontalHeaderLabels(SCENE_COLUMNS)
+        self.scene_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.scene_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        scene_layout.addWidget(self.scene_table)
+        self.tabs.addTab(scene_page, "🎬 Анализ сцены")
+        self._scene_result: Optional[scene_analysis.SceneAnalysisResult] = None
+        self._scene_worker: Optional[SceneAnalysisWorker] = None
+
+        # --- §12: вкладка «Проверка работоспособности» (Max ЗАПУЩЕН пользователем) ---
+        health_page = QWidget()
+        health_layout = QVBoxLayout(health_page)
+        health_layout.addWidget(QLabel("🩺 " + health_check.HINT_TEXT))
+        self.health_status = QLabel("3ds Max: проверка не выполнялась")
+        health_layout.addWidget(self.health_status)
+
+        health_buttons = QHBoxLayout()
+        self.btn_health_all = QPushButton("✅ Выбрать все")
+        self.btn_health_all.clicked.connect(lambda: self.set_all_health_checked(True))
+        health_buttons.addWidget(self.btn_health_all)
+        self.btn_health_none = QPushButton("⬜ Снять выбор")
+        self.btn_health_none.clicked.connect(lambda: self.set_all_health_checked(False))
+        health_buttons.addWidget(self.btn_health_none)
+        self.btn_health_refresh = QPushButton("🔄 Обновить список")
+        self.btn_health_refresh.setToolTip("Пересканировать установленные скрипты")
+        self.btn_health_refresh.clicked.connect(self.refresh_health_table)
+        health_buttons.addWidget(self.btn_health_refresh)
+        health_buttons.addStretch()
+        self.btn_health_check = QPushButton("🩺 Проверить отмеченные")
+        self.btn_health_check.setToolTip(
+            "Проверить отмеченные скрипты в запущенном 3ds Max: процесс, лог Max, файлы")
+        self.btn_health_check.clicked.connect(self.run_health_check)
+        health_buttons.addWidget(self.btn_health_check)
+        health_layout.addLayout(health_buttons)
+
+        self.health_table = QTableWidget()
+        self.health_table.setColumnCount(len(HEALTH_COLUMNS))
+        self.health_table.setHorizontalHeaderLabels(HEALTH_COLUMNS)
+        self.health_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.health_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.health_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        health_layout.addWidget(self.health_table)
+        self.health_summary = QLabel("Проверено: 0")
+        health_layout.addWidget(self.health_summary)
+        self.tabs.addTab(health_page, "🩺 Проверка работоспособности")
+        self._health_items: List[health_check.CheckItem] = []
+        self._health_results: List[health_check.CheckResult] = []
+
     def show_about(self):
         """Окно «О программе» (данные — из app_meta.py)."""
         dialog = build_about_dialog(self)
@@ -857,6 +999,132 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Экспорт отчёта",
                                 f"Отчёт сохранён:\n{target}\n\n"
                                 f"Компонентов в отчёте: {len(self._environment_components)}")
+
+    # --- §12 (B18): анализ сцены .max — выбрать → проверить → отчёт «требуется / стоит / не хватает» ---
+    def choose_scene_file(self) -> None:
+        """Выбрать файл сцены `.max` для анализа (диалог выбора файла)."""
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Выбрать сцену 3ds Max", "", "Сцены 3ds Max (*.max);;Все файлы (*)")
+        if path:
+            self.set_scene_path(path)
+
+    def set_scene_path(self, path: str) -> None:
+        """Запомнить выбранную сцену и включить кнопку «Проверить сцену»."""
+        self.scene_path_edit.setText(str(path))
+        self.btn_scene_analyze.setEnabled(bool(str(path).strip()))
+        self.scene_summary.setText(
+            f"🎬 Анализ сцены .max: {Path(str(path)).name} — нажмите «Проверить сцену»")
+
+    def start_scene_analysis(self) -> None:
+        """Запустить анализ сцены в отдельном потоке (3dsmaxbatch может идти долго)."""
+        scene_path = self.scene_path_edit.text().strip()
+        if not scene_path:
+            self.log_msg("⚠️ Сцена .max не выбрана")
+            return
+        if self._scene_worker is not None and self._scene_worker.isRunning():
+            self.log_msg("⏳ Анализ сцены уже идёт — дождитесь результата")
+            return
+        data = self.ver.currentData()
+        version = str(data.get("version", "")) if data else ""
+        self.btn_scene_analyze.setEnabled(False)
+        self.scene_summary.setText(
+            "⏳ Анализ сцены… (3dsmaxbatch может работать до нескольких минут)")
+        self.scene_table.setRowCount(0)
+        self._scene_result = None
+        self._scene_worker = SceneAnalysisWorker(scene_path, max_version=version,
+                                                 compare=self.chk_scene_compare.isChecked())
+        self._scene_worker.log.connect(self.log_msg)
+        self._scene_worker.finished_result.connect(self.on_scene_analysis_finished)
+        self._scene_worker.start()
+
+    @Slot(object)
+    def on_scene_analysis_finished(self, result) -> None:
+        """Показать результат анализа сцены: сводка, таблица «плагин → статус», журнал."""
+        self._scene_result = result
+        self.btn_scene_analyze.setEnabled(bool(self.scene_path_edit.text().strip()))
+        self.scene_summary.setText("🎬 " + result.summary())
+        self._fill_scene_table(result)
+        for line in scene_analysis.format_report(result).splitlines():
+            if line.strip():
+                self.log_msg(line)
+
+    def _fill_scene_table(self, result) -> None:
+        """Таблица анализа сцены: что требует сцена, чего не хватает, что делать."""
+        plugins = list(result.missing)
+        self.scene_table.setRowCount(len(plugins))
+        for row, plugin in enumerate(plugins):
+            note = plugin.verdict_note or ""
+            if plugin.matched:
+                note = (note + f" [{plugin.matched}]").strip()
+            values = (plugin.title, plugin.class_name or "—", plugin.class_id or "—",
+                      plugin.verdict_label, note or "—")
+            for column, value in enumerate(values):
+                self.scene_table.setItem(row, column, QTableWidgetItem(str(value)))
+
+    # --- §12: проверка работоспособности (3ds Max ЗАПУЩЕН пользователем) ---
+    def refresh_health_table(self) -> None:
+        """Список для проверки: записи реестра программы + найденное сканом «вне программы»."""
+        items = health_check.collect_items(get_registry(), self._install_targets())
+        self._health_items = items
+        self._health_results = []
+        self.health_table.setRowCount(len(items))
+        for row, item in enumerate(items):
+            check_cell = QTableWidgetItem("")
+            check_cell.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
+            check_cell.setCheckState(Qt.CheckState.Unchecked)
+            self.health_table.setItem(row, 0, check_cell)
+            values = (item.name, item.kind_label, item.version or "—", item.files_label,
+                      "", "")
+            for offset, value in enumerate(values):
+                self.health_table.setItem(row, offset + 1, QTableWidgetItem(str(value)))
+        self.health_summary.setText(f"Проверено: 0 (в списке: {len(items)})")
+        self.health_status.setText("3ds Max: проверка не выполнялась")
+        self.log_msg(f"🩺 Список для проверки обновлён: {len(items)}")
+
+    def set_all_health_checked(self, checked: bool) -> None:
+        """Отметить все / снять все флажки в таблице проверки."""
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for row in range(self.health_table.rowCount()):
+            cell = self.health_table.item(row, 0)
+            if cell is not None:
+                cell.setCheckState(state)
+
+    def _health_checked_items(self) -> List[health_check.CheckItem]:
+        """Отмеченные флажками компоненты (в порядке таблицы)."""
+        selected: List[health_check.CheckItem] = []
+        for row in range(min(self.health_table.rowCount(), len(self._health_items))):
+            cell = self.health_table.item(row, 0)
+            if cell is not None and cell.checkState() == Qt.CheckState.Checked:
+                selected.append(self._health_items[row])
+        return selected
+
+    def run_health_check(self) -> None:
+        """Проверить отмеченные скрипты: процесс 3ds Max, его лог и файлы на диске."""
+        items = self._health_checked_items()
+        if not items:
+            self.health_summary.setText(
+                "Проверено: 0 — отметьте скрипты (или «Выбрать все»)")
+            self.log_msg("⚠️ Проверка не запущена: не отмечено ни одного скрипта")
+            return
+        data = self.ver.currentData()
+        version = str(data.get("version", "")) if data else ""
+        context = health_check.build_context(version=version)
+        results = health_check.check_items(items, context)
+        self._health_results = results
+        row_of = {id(item): row for row, item in enumerate(self._health_items)}
+        for result in results:
+            row = row_of.get(id(result.item))
+            if row is None:
+                continue
+            self.health_table.setItem(row, 5, QTableWidgetItem(result.status_label))
+            self.health_table.setItem(row, 6, QTableWidgetItem(result.message))
+        status = f"{context.processes_label} · {context.log_label}"
+        if context.note:
+            status += f" · {context.note}"
+        self.health_status.setText(status)
+        self.health_summary.setText(health_check.summary_line(results))
+        for line in health_check.format_report(results, context).splitlines():
+            self.log_msg(line)
 
     def delete_selected(self):
         """Полное удаление выбранного (§8): файлы, обёртки, Startup и запись реестра.
@@ -1113,6 +1381,8 @@ class MainWindow(QMainWindow):
         self.worker = None
 
     def closeEvent(self, event):
+        if self._scene_worker is not None and self._scene_worker.isRunning():
+            self._scene_worker.wait(5000)     # §12: дождаться анализа сцены (3dsmaxbatch)
         if self.worker and self.worker.isRunning():
             reply = QMessageBox.question(self, "Установка выполняется",
                                          "Прервать установку и выйти?",

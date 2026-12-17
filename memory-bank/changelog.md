@@ -15,6 +15,47 @@
 
 ## Записи
 
+## 17.12.2026 — §12: анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)
+
+* **Аудит анализа сцены (варианты).** (A) офлайн-разбор `.max` — OLE-контейнер, имён DLL и
+  таблицы «class ID ↔ плагин» в разбираемом виде нет, знает только Max → отказ; (B) парсинг
+  лога Max после ручного открытия сцены — «до» не проверить, лога недостаточно; (C) **вызов
+  `3dsmaxbatch.exe`** с MAXScript-зондом — **выбран**; (D) `3dsmaxcmd.exe` — утилита рендера,
+  риск рендера → отказ. Зонд: `loadMaxFile … quiet:true`, затем
+  `SceneMissingPlugIns.GetMissingPlugInCount()/GetMissingPlugInFileName()/…` (тот же API, что
+  у стокового `Macro_MissingPlugInEntitiesExplorer.mcr`; имена найдены в `3dsmax.exe`), сцена
+  **не сохраняется**.
+* **Факт на машине (17.12.2026):** `3dsmaxbatch.exe` есть у Max 2022 и 2024 (у 2014 нет —
+  с 2018.4); `-help` — код 0 (ключи `-log`, `-listenerlog`, `-v`, `-dm`, `-mxsString`);
+  лаунчер запускает `3dsmax.exe -batch` (снимать надо дерево процессов). Живой запуск:
+  2022 — 7 с, `License Error … ADLSDK_STATUS_LICENSE_NOT_CHECKED_OUT`, код −8; 2024 — висит
+  после `License tampering checks passed` («Not logged in»), снят по таймауту, сирот нет.
+* `scene_analysis.py` (новый, 882 стр., без Qt): `build_probe_script`, `parse_probe_output`
+  (`SDM_*`), `batch_command`, `run_probe` (таймаут, stdout в `sdm_probe_console.txt`, снятие
+  дерева), `name_tokens`/`match_missing` (вердикты: не хватает / файл есть, не загружен /
+  другая версия Max / стоит, но не загружен), `installed_patches`, `resolve_max`,
+  `analyze_scene` (статусы ok/load_failed/no_scene/no_max/no_batch/timeout/error, без
+  исключений), `_license_note`, `format_report`.
+* `health_check.py` (новый, 408 стр., без Qt): `CheckItem`/`CheckContext`/`CheckResult`,
+  `max_processes` (`-batch` не считается), `max_log_candidates`/`latest_max_log` (лог Max —
+  `…\3dsMax\<версия> - 64bit\<язык>\Network\Max.log`), `build_context`, `collect_items`
+  (реестр + `inventory.scan_installed`), `check_item`/`check_items` (загружен / не видно /
+  файлы на месте / нужна визуальная проверка / файлы не найдены), `summary_line`,
+  `format_report`.
+* `main.pyw` (1143 → 1413 стр.): вкладки «🎬 Анализ сцены» (выбор `.max`, «Сравнивать с
+  установленным», «Проверить сцену» → `SceneAnalysisWorker(QThread)`, таблица 5 колонок,
+  сводка, отчёт в журнал) и «🩺 Проверка работоспособности» (подсказка «Запустите 3ds Max…»,
+  таблица 7 колонок с флажками, «Выбрать все»/«Снять выбор»/«Обновить список»/«Проверить
+  отмеченные», статус-строка Max/лог); справка — два новых раздела.
+* Проверено: headless `test\_check12.py` — **123/123**; smoke UI offscreen `test\_smoke12.py` —
+  **54/54** (4 вкладки, воркер, compare=False, таймаут, флажки, Max запущен/не запущен,
+  справка, `APP_VERSION` = 1.0). Живой прогон: 2022 — ошибка лицензии за 7 с, 2024 — таймаут
+  26.7 с, процессов-сирот нет. Временные файлы удалены.
+* Память: `requirements-audit.md` §5.14 + §2 (треб. 5 — закрыто); `backlog.md` — B18 закрыта
+  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§10 (дословно, лимит 12 КБ);
+  `project-map.md` — `scene_analysis.py`, `health_check.py`, вкладки. Git: коммит §12;
+  `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 17.12.2026 — §11: окружение 3ds Max — рендеры, плагины, мосты, софт, патчи (B19 закрыта)
 
 * **Аудит источников (только чтение, 17.12.2026, машина Заказчика):** реестр `Uninstall`
@@ -68,45 +109,11 @@
   `.ms` и реестр работают, `APP_VERSION` = 1.0). Временные файлы удалены.
 * Git: коммит §11; `old\`, `test\` в коммит не попали; `git status` чистый.
 
-## 17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)
-
-* `max_versions.py` (новый, 251 стр., без Qt): **матрица соответствий** «внутренний номер ↔ год
-  ↔ битность ↔ пути» — `VersionInfo`/`KNOWN_VERSIONS` (9.0/9 … 29.0/2027; 16.0=2014, 24.0=2022,
-  26.0=2024 — «машина», 12.0–15.0/27.0/28.0 — «документация», остальные — «формула» +1998),
-  `internal_to_year`, `year_to_internal`, `bits_for`, `bits_from_paths`/`bits_from_name`,
-  `is_locale_dir_name` (3 буквы, регистр не важен; «ENU — копия» — нет), `LCID_LOCALES` +
-  `locale_from_registry_subkey` (`MAX-1:407` → DEU — до 2013 ключ включал код языка),
-  `user_folder_names`/`user_base_candidates` (`<год> - 64bit`, `- 32bit`, `<год>`, `<внутренний>`).
-* `max_detect.py` (173 → 640 стр.): `detect_versions` (реестр `Autodesk\3dsMax`,
-  `3dsMaxDesign`, `WOW6432Node`, `Uninstall`, `MAX-n:409`/заглушка `[ACADVERTICALID]…:…`,
-  обход дисков, сортировка новые сверху), `registry_candidates`, `pick_location`,
-  `user_locale_dir` (перебор схем по факту наличия, `3dsmax.ini`, локаль ENU/самая свежая,
-  фолбэк — язык из реестра), `user_subpaths` (`usermacros` у старых сборок — `UI\usermacros`),
-  `build_version_entry` (+`bits`, `internal`, `source`), `app_plugin_packages` (итог в журнал),
-  `root_version` (старые имена `3ds Max 9`), `version_from_text`; «нестандартные» без
-  `3dsmax.exe` — пропуск со строкой в журнале.
-* `main.pyw` (1110 → 1036 стр.): `MaxDetector` — тонкая обёртка с кэшем над
-  `max_detect.detect_versions` (`_add_version_from_path` и старый разбор реестра/Uninstall
-  удалены, `winreg`/`re` больше не импортируются); UI — `load_versions(force_refresh,
-  interactive)`: все версии новые сверху, подпись 32-bit (`3ds Max 2012 (DEU, 32-bit)`), выбор
-  сохраняется в `%LOCALAPPDATA%\AutoDeploy\version_selection.json` и переживает обновление
-  списка/перезапуск, при 0 версий — сообщение в комбобоксе и понятное окно (только по кнопке);
-  справка — про универсальный детект.
-* `inventory.py` (366 → 371 стр.): `locale_dir_of` — порядок `startup` → `scripts_user` →
-  `usermacros` (старые `UI\usermacros`), скан `usermacros` по фактическому пути из детекта.
-* Память: `requirements-audit.md` §5.12 (+ матрица); `backlog.md` — B16 закрыта (дословно в
-  `backlog_arch.md`); `changelog_arch.md` — +§8 (дословно, лимит 12 КБ); `project-map.md` —
-  `max_versions.py`, дерево папок → `project-map_arch.md` §3, проверки §10.
-* Проверено: headless `test\_check10.py` — **72/72** (матрица, `MAX-n:409` + LCID, temp-дерево
-  6/7 версий включая 32-bit/DEU/`3ds Max 9`/SDK/2009 без exe, сортировка, локали, пакеты,
-  живой детект 2024/2022/2014); smoke UI offscreen `test\_smoke10.py` — **20/20** (комбобокс,
-  сохранение и восстановление выбора, 0 версий, подписи, окна). Временные файлы удалены.
-* Git: коммит §10; `old\`, `test\` в коммит не попали; `git status` чистый.
-
 > В `changelog_arch.md` перенесены дословно: «16.12.2026 — §7: контракт `Installer`,
 > перенос обработчиков, B22 и B24» и «16.12.2026 — §6: детект всех версий 3ds Max,
 > «Закрыть», единый термин «скрипты», аудит `main.pyw`» (§9 — лимит 12 КБ);
 > «16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17),
 > техпроверка» (§10 — лимит 12 КБ); «16.12.2026 — §9: `.dlu/.dlt/.flt` и пакеты
 > `ApplicationPlugins`, совместимость, drag-and-drop, B15 закрыта» и «17.12.2026 — §14:
-> второй экземпляр, логи без усечения + ротация, B25, B26» (§11 — лимит 12 КБ).
+> второй экземпляр, логи без усечения + ротация, B25, B26» (§11 — лимит 12 КБ);
+> «17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)» (§12 — лимит 12 КБ).

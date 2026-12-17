@@ -207,3 +207,20 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 | `single_instance.py` | §14: лок одного экземпляра — именованный мьютекс `CreateMutexW` (ctypes), `SingleInstanceLock` (`acquire`/`release`), `default_name(APP_CODE)`, `show_already_running(title)`; без Qt |
 | `log_manager.py` | §14: `data_dir()` (`3DSM_DATA_DIR` / `%LOCALAPPDATA%\AutoDeploy`), `log_dir()` = `…\logs`, `append`, `rotate` (1 МиБ × 3), `session_marker`/`append_marker`; без Qt |
 
+## §10 Проверки §14, §10, §11 (перенесено 17.12.2026, задача §12)
+
+Дословно из `project-map.md` §10 перед сокращением до лимита 12 КБ:
+
+5. §14: второй запуск `py -3 main.pyw` при открытом окне → сообщение «… уже запущен» и выход
+   без UAC; логи — `%LOCALAPPDATA%\AutoDeploy\logs` (не стираются, `.1…3` — ротация);
+   `py -3 -c "import single_instance, log_manager, max_detect"` — модули без Qt.
+6. §10: `py -3 -c "import max_versions as mv; print(mv.internal_to_year('26.0'), mv.internal_to_year('9.0'), mv.year_to_internal('2027'))"`
+   → `2024 9 29.0`; `py -3 -c "import max_detect as md; print([(v['version'], v['language'], v['bits']) for v in md.detect_versions()])"`
+   → `[('2024','ENU',64), ('2022','ENU',64), ('2014','ENU',64)]` (на машине Заказчика); в окне
+   выбор версии сохраняется в `%LOCALAPPDATA%\AutoDeploy\version_selection.json` и не сбрасывается
+   кнопкой «Обновить список версий»; при 0 версий — сообщение в комбобоксе и окно по кнопке.
+7. §11: `py -3 -c "import environment_scan as es; cs=es.scan_environment(); print(es.summary_line(cs))"`
+   → `Компонентов: 28 (рендер: 3, плагин: 11, мост: 7, софт: 5, патч: 2)` (на машине Заказчика);
+   в окне — вкладка «🌍 Окружение Max» (таблица, «🔄 Обновить окружение», «💾 Экспорт отчёта»
+   txt/json), вкладка «📦 Скрипты» — как было. `test\` временные проверки удалены.
+

@@ -24,6 +24,10 @@
 
 Автоматическая техпроверка §8 (`installers.verify_install`) остаётся как была —
 эта проверка её дополняет, а не заменяет. Ничего не устанавливается и не меняется.
+
+§20 A04: у компонента есть `origin_label` («своё / чужое») и `path_label` («где искал»),
+а список для проверки можно фильтровать и сортировать (`filter_items`, `sort_items`;
+`collect_items` принимает варианты сканирования `origin`, `kind`, `query`, `max_version`).
 """
 from __future__ import annotations
 
@@ -87,6 +91,31 @@ ERROR_MARKERS: Tuple[str, ...] = ("error", "failed", "cannot", "can't", "unable"
 HINT_TEXT = ("1) Запустите 3ds Max.  2) Отметьте скрипты (или «Выбрать все»).  "
              "3) Нажмите «Проверить».")
 
+# --- Своё / чужое и откуда взято (§20 A04) ---
+ORIGIN_OWN = "own"
+ORIGIN_FOREIGN = "foreign"
+ORIGIN_ALL = "all"
+ORIGIN_LABELS: Dict[str, str] = {
+    ORIGIN_OWN: "своё (установлено программой)",
+    ORIGIN_FOREIGN: "чужое (вне программы)",
+}
+# Где искали список для проверки (для интерфейса и отчёта)
+SOURCES_TEXT = ("реестр программы (registry.json) + скан стандартных папок 3ds Max "
+                "(inventory)")
+
+# Сортировка списка проверки (§20 A04)
+SORT_NAME = "name"
+SORT_KIND = "kind"
+SORT_VERSION = "version"
+SORT_ORIGIN = "origin"
+SORT_KEYS: Tuple[str, ...] = (SORT_NAME, SORT_KIND, SORT_VERSION, SORT_ORIGIN)
+SORT_LABELS: Dict[str, str] = {
+    SORT_NAME: "имя",
+    SORT_KIND: "тип",
+    SORT_VERSION: "версия 3ds Max",
+    SORT_ORIGIN: "своё / чужое",
+}
+
 # Хвост лога Max, который читаем (байт)
 LOG_TAIL_BYTES = 400_000
 # Файлы лога относительно папки локали пользователя
@@ -116,6 +145,19 @@ class CheckItem:
     def files_label(self) -> str:
         """Сколько путей записано (для таблицы)."""
         return f"файлов: {len(self.paths)}" if self.paths else "путь не записан"
+
+    @property
+    def origin_label(self) -> str:
+        """§20 A04: «своё (установлено программой)» или «чужое (вне программы)»."""
+        return ORIGIN_LABELS.get(self.origin, self.origin or "—")
+
+    @property
+    def path_label(self) -> str:
+        """§20 A04: где искали — главный путь (+сколько ещё), пусто — «путь не записан»."""
+        if not self.paths:
+            return "путь не записан"
+        extra = f" (+{len(self.paths) - 1})" if len(self.paths) > 1 else ""
+        return f"{self.paths[0]}{extra}"
 
 
 @dataclass
@@ -280,8 +322,16 @@ def build_context(version: str = "", log_path: Any = None, processes: Any = None
 
 
 def collect_items(registry: Optional[Dict[str, Any]] = None,
-                  targets: Sequence[Target] = ()) -> List[CheckItem]:
-    """Список для проверки: записи реестра программы + найденное сканом «вне программы»."""
+                  targets: Sequence[Target] = (),
+                  origin: Any = ORIGIN_ALL, kind: Any = "", query: Any = "",
+                  max_version: Any = "") -> List[CheckItem]:
+    """Список для проверки: записи реестра программы + найденное сканом «вне программы».
+
+    §20 A04: варианты сканирования — `origin` (`all`/`own`/`foreign`), `kind` (вид или
+    его подпись), `query` (поиск по имени/пути), `max_version` (версия Max: остаются
+    компоненты этой версии и компоненты без привязки к версии). По умолчанию — всё,
+    как было до §20.
+    """
     reg = registry or {}
     items: List[CheckItem] = []
     for key, entry in reg.items():
@@ -290,15 +340,58 @@ def collect_items(registry: Optional[Dict[str, Any]] = None,
         if not raw_paths and info.get("path"):
             raw_paths = [str(info["path"])]
         items.append(CheckItem(name=str(key).split("|")[0], kind=str(info.get("type", "")),
-                               version=str(info.get("version", "")), origin="own",
+                               version=str(info.get("version", "")), origin=ORIGIN_OWN,
                                paths=tuple(Path(path) for path in raw_paths)))
     for component in inventory.scan_installed(list(targets), reg):
         if component.origin == "own":
             continue                      # уже есть записью реестра
         items.append(CheckItem(name=component.name, kind=component.kind,
-                               version=str(component.version or ""), origin="foreign",
+                               version=str(component.version or ""), origin=ORIGIN_FOREIGN,
                                paths=(Path(component.path),)))
-    return items
+    return filter_items(items, origin=origin, kind=kind, query=query,
+                        max_version=max_version)
+
+
+def filter_items(items: Sequence[CheckItem], origin: Any = ORIGIN_ALL, kind: Any = "",
+                 query: Any = "", max_version: Any = "") -> List[CheckItem]:
+    """§20 A04: фильтр списка проверки — своё/чужое, вид, поиск по имени/пути, версия Max."""
+    wanted_origin = str(origin or ORIGIN_ALL).strip().lower()
+    if wanted_origin in ("", "all", "все"):
+        wanted_origin = ""
+    wanted_kind = str(kind or "").strip()
+    if wanted_kind in ("all", "все"):
+        wanted_kind = ""
+    needle = str(query or "").strip().lower()
+    wanted_version = str(max_version or "").strip()
+    result: List[CheckItem] = []
+    for item in items:
+        if wanted_origin and item.origin != wanted_origin:
+            continue
+        if wanted_kind and wanted_kind not in (item.kind, item.kind_label):
+            continue
+        if wanted_version and item.version and item.version != wanted_version:
+            continue
+        if needle:
+            haystack = " ".join((item.name, item.kind_label, item.origin_label,
+                                 item.version, item.path_label)).lower()
+            if needle not in haystack:
+                continue
+        result.append(item)
+    return result
+
+
+def sort_items(items: Sequence[CheckItem], key: Any = SORT_NAME) -> List[CheckItem]:
+    """§20 A04: сортировка списка проверки — имя, вид, версия Max, своё/чужое."""
+    result = list(items)
+    if key == SORT_KIND:
+        result.sort(key=lambda item: (item.kind_label.lower(), item.name.lower()))
+    elif key == SORT_VERSION:
+        result.sort(key=lambda item: (item.version, item.name.lower()))
+    elif key == SORT_ORIGIN:
+        result.sort(key=lambda item: (item.origin, item.name.lower()))
+    else:
+        result.sort(key=lambda item: item.name.lower())
+    return result
 
 
 def _needles(item: CheckItem) -> List[str]:
@@ -401,8 +494,10 @@ def format_report(results: Sequence[CheckResult], context: Optional[CheckContext
         line = f"  • {result.item.name} [{result.item.kind_label}"
         if result.item.version:
             line += f", 3ds Max {result.item.version}"
-        line += f"] — {result.status_label}"
+        line += f"] ({result.item.origin_label}) — {result.status_label}"
         if result.message:
             line += f": {result.message}"
         lines.append(line)
+        if result.item.paths:
+            lines.append(f"      где искал: {result.item.path_label}")
     return "\n".join(lines)

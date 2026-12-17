@@ -156,7 +156,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QListWidget, QComboBox, QProgressBar, QTextEdit, QCheckBox, QFileDialog,
     QMessageBox, QWidget, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QDialogButtonBox, QTabWidget, QLineEdit
+    QDialog, QDialogButtonBox, QTabWidget, QLineEdit, QSplitter, QSizePolicy
 )
 from PySide6.QtCore import Qt, QTimer, Signal, QThread, Slot
 from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
@@ -206,11 +206,23 @@ ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "�
 # Колонки таблицы «Анализ сцены» (§12, B18): что требует сцена и чего не хватает
 SCENE_COLUMNS = ["Плагин / файл", "Класс", "Класс (ID)", "Статус", "Что делать / примечание"]
 
-# Колонки таблицы «Проверка работоспособности» (§12): 0 — флажок выбора
-HEALTH_COLUMNS = ["", "Имя", "Тип", "3ds Max", "Файлы", "Статус", "Примечание"]
+# Колонки таблицы «Проверка работоспособности» (§12; §20 A04: + «своё/чужое» и «где искал»):
+# 0 — флажок выбора, 1 — имя, 2 — тип, 3 — версия Max, 4 — своё/чужое, 5 — путь (где искали),
+# 6 — статус, 7 — примечание
+HEALTH_COLUMNS = ["", "Имя", "Тип", "3ds Max", "Своё/чужое", "Где искал (путь)",
+                  "Статус", "Примечание"]
 
 # Колонки таблицы «Оценка системы» (§13, B20): что требуется / что есть / вердикт
 ESTIMATE_COLUMNS = ["Параметр", "Требуется", "Есть", "Оценка", "Примечание"]
+
+
+def _stretch_table(table: QTableWidget, min_height: int = 140) -> None:
+    """§20 A02: таблица растягивается по обеим осям, прокрутка читаемая (по пикселям)."""
+    table.setMinimumHeight(min_height)
+    table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    table.verticalHeader().setDefaultSectionSize(24)
 
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
@@ -572,20 +584,27 @@ def help_text() -> str:
         "Терминология: «скрипты» — общее название для скриптов, плагинов, макросов,",
         "архивов и всего остального, что устанавливает программа.",
         "",
-        "Основные действия:",
-        "1. Перетащите файлы (" + ", ".join(QUEUE_EXTENSIONS) + ") в верхнюю область окна",
-        "   или нажмите на неё и выберите файлы.",
+        "Вкладка «Установка» (скрипты в 3ds Max):",
+        "1. Перетащите файлы (" + ", ".join(QUEUE_EXTENSIONS) + ") в верхнюю область вкладки",
+        "   «Установка» или нажмите на неё и выберите файлы.",
         "2. Выберите версию 3ds Max в списке «Версия 3ds Max».",
         "3. При необходимости включите «Блок если Max запущен» — пока 3ds Max открыт,",
         "   установка не идёт.",
         "4. Нажмите «Установить». Результат по каждому файлу — в таблице «Отчёт установки».",
-        "5. Установленные скрипты — в таблице «Установленные скрипты»: свои (записи реестра",
-        "   программы) и найденные сканом по стандартным папкам 3ds Max с пометкой",
-        "   «вне программы (вручную)».",
-        "6. «Удалить выбранное» удаляет выбранные компоненты: файлы, .mcr-обёртки,",
+        "   Очередь, отчёт и таблицы растягиваются мышью (у таблиц есть прокрутка).",
+        "",
+        "Вкладка «Удаление» (установленные скрипты):",
+        "1. Таблица «Установленные скрипты»: свои (записи реестра программы) и найденные",
+        "   сканом по стандартным папкам 3ds Max с пометкой «вне программы (вручную)».",
+        "   Счётчики (сколько своих / чужих) — в строке над таблицей.",
+        "2. «Обновить» — перечитать реестр и просканировать стандартные папки Max.",
+        "3. «Удалить выбранное» удаляет выбранные компоненты: файлы, .mcr-обёртки,",
         "   Startup-скрипты и записи реестра. Для установленного вручную — предупреждение и",
         "   попытка найти/удалить по стандартным путям и имени (вычищено может быть не всё).",
         "   При запущенном 3ds Max удаление заблокировано — закройте Max.",
+        "",
+        "Журнал — один на все вкладки: он внизу главного окна; границу журнала можно",
+        "потянуть мышью (сплиттер), текст прокручивается.",
         "",
         "Вкладка «Окружение Max» (что стоит вокруг 3ds Max):",
         "  • рендеры (V-Ray, Corona, Chaos Vantage, Arnold/MAXtoA, Redshift, Octane, FStorm),",
@@ -595,10 +614,14 @@ def help_text() -> str:
         "  • источники: список установленных программ Windows (Uninstall), известные папки",
         "    вендоров (Program Files\\Chaos Group\\V-Ray и т.п.), пакеты ApplicationPlugins",
         "    (PackageContents.xml); скан только читает — ничего не устанавливает и не меняет;",
+        "  • «🎯 Версия Max для скана»: «Вся система» или выбранная версия — тогда остаются",
+        "    компоненты этой версии и общие для системы (Vantage, Deadline, Cosmos…);",
+        "  • фильтр: поиск (имя/вендор/путь) и тип; сортировка: тип → имя, вендор → имя, имя,",
+        "    версия; в сводке — сколько показано из найденного;",
         "  • «🔄 Обновить окружение» — пересканировать; «💾 Экспорт отчёта» — сохранить",
         "    список в .txt или .json (перенос на другой ПК, оценка чужого компьютера);",
-        "  • это не скан установленных скриптов в папках Max (он — в таблице «Установленные",
-        "    скрипты»); сама 3ds Max и посторонние программы в список не попадают.",
+        "  • это не скан установленных скриптов в папках Max (он — на вкладке «Удаление»);",
+        "    сама 3ds Max и посторонние программы в список не попадают.",
         "",
         "Вкладка «Анализ сцены» (что нужно сцене .max):",
         "  • «Выбрать .max» → «Проверить сцену»: запускается 3dsmaxbatch.exe выбранной версии",
@@ -608,10 +631,21 @@ def help_text() -> str:
         "    загружен» / «файл есть, не загружен» / «стоит для другой версии Max») и что делать;",
         "  • «Сравнивать с установленным» — сверка с «Окружением Max» и папками plugins/stdplugs;",
         "  • анализ требует установленного 3ds Max с 3dsmaxbatch.exe (3ds Max 2018.4 и новее);",
-        "    нет Max / нет лицензии / таймаут — понятное сообщение в сводке и «Журнале».",
+        "    нет Max / нет лицензии / таймаут — понятное сообщение в сводке и «Журнале»;",
+        "  • отсутствие лицензии — НЕ ошибка программы: 3dsmaxbatch.exe просто не отвечает за",
+        "    отведённое время («3dsmaxbatch не ответил за 180 с — нет лицензии / Max завис?»",
+        "    или «3ds Max не получил лицензию (License Error / LICENSE_NOT_CHECKED_OUT)»);",
+        "    пакетный запуск в этом случае невозможен — откройте сцену в 3ds Max вручную.",
         "",
         "Вкладка «Проверка работоспособности» (3ds Max должен быть ЗАПУЩЕН):",
         "  • 1) запустите 3ds Max; 2) отметьте скрипты (или «Выбрать все»); 3) «Проверить отмеченные»;",
+        "  • таблица показывает, откуда взят компонент: «Своё/чужое» (запись реестра программы",
+        "    или установлено вручную) и «Где искал (путь)» — путь, по которому его нашли;",
+        "    это реестр программы (registry.json) + скан стандартных папок 3ds Max;",
+        "  • фильтр: «Показать» (все / только своё / только чужое), «Тип», поиск по имени/пути;",
+        "    сортировка: имя, тип, версия 3ds Max, своё/чужое;",
+        "  • «🎯 Версия Max (лог)» — какой лог смотреть: как при установке (выбранная версия),",
+        "    все версии (любой лог Max) или конкретная версия;",
         "  • проверяется: процесс 3dsmax.exe, лог Max (…\\Network\\Max.log), файлы на диске;",
         "  • статусы: «загружен» (имя есть в логе Max), «не видно» (Max запущен, имени в логе нет),",
         "    «файлы на месте» (Max не запущен), «нужна визуальная проверка» (макросы/Startup/скрипты),",
@@ -626,8 +660,10 @@ def help_text() -> str:
         "  • «Версия 3ds Max» → «Оценить систему»: вердикт «потянет / на пределе / не потянет /",
         "    нет данных» и таблица «Параметр / Требуется / Есть / Оценка / Примечание»;",
         "  • требования — справочник system_requirements.json (документация Autodesk по версиям;",
-        "    онлайн-сверка не выполнялась — пометка «по документации»); версии нет в справочнике —",
-        "    честно «нет данных»; порог по числу ядер CPU — оценка (Autodesk число ядер не задаёт);",
+        "    онлайн-сверка не выполнялась — пометка «по документации»); версии 2015–2020 и",
+        "    2025–2027 добавлены как оценка по аналогии (пометка «оценка» в вердикте:",
+        "    «требования: оценка»); версии нет в справочнике — честно «нет данных»;",
+        "    порог по числу ядер CPU — оценка (Autodesk число ядер не задаёт);",
         "  • «Оценить сцену» — по последнему результату вкладки «Анализ сцены» (узлы, классы",
         "    объектов, недостающие плагины): класс нагрузки (лёгкая / средняя / тяжёлая) и ориентир",
         "    по оперативной памяти; анализа сцены нет — «недостаточно данных»; это эвристика, а не",
@@ -669,7 +705,9 @@ def help_text() -> str:
         "    каталог данных можно перенести переменной окружения 3DSM_DATA_DIR;",
         "  • логи при перезапуске не стираются: сессия дописывается, старые файлы ротируются",
         "    (3 архивные копии по 1 МБ);",
-        "  • второй экземпляр программы не запускается — показывается сообщение.",
+        "  • второй экземпляр программы не запускается — показывается сообщение;",
+        "  • внизу главного окна — футер: название, код, версия и автор (из app_meta.py);",
+        "    «О программе» и «Справка» — в меню «Справка» (не в каждой вкладке).",
         "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
@@ -770,25 +808,38 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        # §11 (B19): две вкладки — «Скрипты» (установка/удаление, как было) и «Окружение Max»
+        # §20 A01: вкладки «Установка» и «Удаление» разделены; журнал — один, внизу окна
         root_layout = QVBoxLayout(central)
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.main_splitter.setChildrenCollapsible(False)
+        root_layout.addWidget(self.main_splitter)
         self.tabs = QTabWidget()
-        root_layout.addWidget(self.tabs)
-        scripts_page = QWidget()
-        self.tabs.addTab(scripts_page, "📦 Скрипты")
-        main_layout = QVBoxLayout(scripts_page)
+        self.main_splitter.addWidget(self.tabs)
+        # §20: футер — название, код, версия и автор только из app_meta.py (без литералов)
+        self.footer = QLabel(f"{APP_TITLE} · {APP_NAME} · версия {APP_VERSION} · автор {APP_AUTHOR}")
+        self.footer.setStyleSheet("color:#555; padding:2px;")
+        self.footer.setToolTip("Данные — из app_meta.py; окна «О программе» и «Справка» — в меню «Справка»")
+        root_layout.addWidget(self.footer)
+
+        # --- §20 A01/A02: вкладка «Установка» — файлы, очередь, версия, отчёт ---
+        install_page = QWidget()
+        main_layout = QVBoxLayout(install_page)
+        self.tabs.addTab(install_page, "📥 Установка")
 
         self.drop = QLabel("📥 Перетащите файлы\n(" + ", ".join(QUEUE_EXTENSIONS) + ")\n\n💡 Если перетаскивание не работает, нажмите сюда для выбора файлов")
         self.drop.setAlignment(Qt.AlignCenter)
-        self.drop.setStyleSheet("QLabel{border:2px dashed #888;padding:20px;background:#f5f5f5;}")
+        self.drop.setMinimumHeight(90)
+        self.drop.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.drop.setStyleSheet("QLabel{border:2px dashed #888;padding:14px;background:#f5f5f5;}")
         self.drop.mousePressEvent = self.browse_via_label
         main_layout.addWidget(self.drop)
         self.setAcceptDrops(True)
 
         self.list = QListWidget()
-        self.list.setMinimumHeight(60)
+        self.list.setMinimumHeight(80)
+        self.list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         main_layout.addWidget(QLabel("📋 Очередь:"))
-        main_layout.addWidget(self.list)
+        main_layout.addWidget(self.list, 1)
 
         self.max_status = QLabel("⏳ Проверка...")
         self.max_status.setStyleSheet("font-weight:bold; color:#555;")
@@ -849,25 +900,27 @@ class MainWindow(QMainWindow):
         self.report_table.setHorizontalHeaderLabels(["Файл", "Тип", "Куда установлено", "Статус"])
         self.report_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.report_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.report_table.setMinimumHeight(150)
-        main_layout.addWidget(self.report_table)
+        _stretch_table(self.report_table, 150)
+        main_layout.addWidget(self.report_table, 2)
 
-        main_layout.addWidget(QLabel("📜 Журнал:"))
-        self.log_view = QTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMaximumHeight(80)
-        main_layout.addWidget(self.log_view)
-
-        main_layout.addWidget(QLabel("📦 Установленные скрипты:"))
+        # --- §20 A01: вкладка «Удаление» — установленные скрипты, скан, счётчики ---
+        delete_page = QWidget()
+        delete_layout = QVBoxLayout(delete_page)
+        self.tabs.addTab(delete_page, "🗑 Удаление")
+        self.installed_summary = QLabel("📦 Установленные скрипты: таблица ещё не обновлялась")
+        self.installed_summary.setWordWrap(True)
+        delete_layout.addWidget(self.installed_summary)
         tbl_btn_layout = QHBoxLayout()
         self.btn_refresh_table = QPushButton("🔄 Обновить")
+        self.btn_refresh_table.setToolTip("Перечитать реестр программы и просканировать "
+                                          "стандартные папки 3ds Max")
         self.btn_refresh_table.clicked.connect(self.refresh_installed_table)
         self.btn_delete_selected = QPushButton("❌ Удалить выбранное")
         self.btn_delete_selected.clicked.connect(self.delete_selected)
         tbl_btn_layout.addWidget(self.btn_refresh_table)
         tbl_btn_layout.addWidget(self.btn_delete_selected)
         tbl_btn_layout.addStretch()
-        main_layout.addLayout(tbl_btn_layout)
+        delete_layout.addLayout(tbl_btn_layout)
 
         self.installed_table = QTableWidget()
         self.installed_table.setColumnCount(6)
@@ -876,13 +929,64 @@ class MainWindow(QMainWindow):
         self.installed_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.installed_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        main_layout.addWidget(self.installed_table)
+        _stretch_table(self.installed_table, 180)
+        delete_layout.addWidget(self.installed_table, 1)
 
-        # --- §11 (B19): вкладка «Окружение Max» — рендеры, плагины, мосты, софт, патчи ---
+        # --- §20 A01/A02: журнал — один на все вкладки, внизу окна, в сплиттере ---
+        log_panel = QWidget()
+        log_layout = QVBoxLayout(log_panel)
+        log_layout.setContentsMargins(0, 4, 0, 0)
+        log_layout.addWidget(QLabel("📜 Журнал (общий для всех вкладок):"))
+        self.log_view = QTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMinimumHeight(90)
+        self.log_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        log_layout.addWidget(self.log_view, 1)
+        self.main_splitter.addWidget(log_panel)
+        self.main_splitter.setStretchFactor(0, 4)
+        self.main_splitter.setStretchFactor(1, 1)
+        self.main_splitter.setSizes([620, 160])
+
+        # --- §11 (B19) / §20 A03: «Окружение Max» — фильтры, сортировка, выбор версии ---
         env_page = QWidget()
         env_layout = QVBoxLayout(env_page)
         self.env_summary = QLabel("🌍 Окружение 3ds Max: скан ещё не выполнялся")
+        self.env_summary.setWordWrap(True)
         env_layout.addWidget(self.env_summary)
+
+        env_filter_row = QHBoxLayout()
+        env_filter_row.addWidget(QLabel("🎯 Версия Max для скана:"))
+        self.env_version = QComboBox()
+        self.env_version.setToolTip("Скан окружения для выбранной версии 3ds Max или для всей системы")
+        self.env_version.addItem(environment_scan.SYSTEM_VERSION_LABEL, userData="")
+        self.env_version.currentIndexChanged.connect(self.on_env_scan_changed)
+        env_filter_row.addWidget(self.env_version)
+
+        env_filter_row.addWidget(QLabel("🔎 Поиск:"))
+        self.env_search = QLineEdit()
+        self.env_search.setPlaceholderText("имя, вендор, путь…")
+        self.env_search.setClearButtonEnabled(True)
+        self.env_search.textChanged.connect(lambda _text: self.apply_environment_filters())
+        env_filter_row.addWidget(self.env_search, 1)
+
+        env_filter_row.addWidget(QLabel("Тип:"))
+        self.env_kind = QComboBox()
+        self.env_kind.setToolTip("Фильтр по типу компонента")
+        self.env_kind.addItem("все типы", userData="")
+        for kind in environment_scan.KIND_ORDER:
+            self.env_kind.addItem(environment_scan.KIND_LABELS.get(kind, kind), userData=kind)
+        self.env_kind.currentIndexChanged.connect(lambda _index: self.apply_environment_filters())
+        env_filter_row.addWidget(self.env_kind)
+
+        env_filter_row.addWidget(QLabel("Сортировка:"))
+        self.env_sort = QComboBox()
+        self.env_sort.setToolTip("Порядок строк таблицы окружения")
+        for sort_key in environment_scan.SORT_KEYS:
+            self.env_sort.addItem(environment_scan.SORT_LABELS.get(sort_key, sort_key),
+                                  userData=sort_key)
+        self.env_sort.currentIndexChanged.connect(lambda _index: self.apply_environment_filters())
+        env_filter_row.addWidget(self.env_sort)
+        env_layout.addLayout(env_filter_row)
 
         env_buttons = QHBoxLayout()
         self.btn_env_refresh = QPushButton("🔄 Обновить окружение")
@@ -905,7 +1009,8 @@ class MainWindow(QMainWindow):
         self.env_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.env_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.env_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        env_layout.addWidget(self.env_table)
+        _stretch_table(self.env_table, 200)
+        env_layout.addWidget(self.env_table, 1)
         self.tabs.addTab(env_page, "🌍 Окружение Max")
         self._environment_components: List[environment_scan.EnvComponent] = []
 
@@ -949,17 +1054,64 @@ class MainWindow(QMainWindow):
         self.scene_table.setHorizontalHeaderLabels(SCENE_COLUMNS)
         self.scene_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.scene_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        scene_layout.addWidget(self.scene_table)
+        _stretch_table(self.scene_table, 180)
+        scene_layout.addWidget(self.scene_table, 1)
         self.tabs.addTab(scene_page, "🎬 Анализ сцены")
         self._scene_result: Optional[scene_analysis.SceneAnalysisResult] = None
         self._scene_worker: Optional[SceneAnalysisWorker] = None
 
-        # --- §12: вкладка «Проверка работоспособности» (Max ЗАПУЩЕН пользователем) ---
+        # --- §12/§20 A04: «Проверка работоспособности» (Max ЗАПУЩЕН пользователем) ---
         health_page = QWidget()
         health_layout = QVBoxLayout(health_page)
         health_layout.addWidget(QLabel("🩺 " + health_check.HINT_TEXT))
         self.health_status = QLabel("3ds Max: проверка не выполнялась")
         health_layout.addWidget(self.health_status)
+
+        health_filter_row = QHBoxLayout()
+        health_filter_row.addWidget(QLabel("🎯 Версия Max (лог):"))
+        self.health_version = QComboBox()
+        self.health_version.setToolTip(
+            "Какой лог 3ds Max смотреть при проверке: как при установке (выбранная версия), "
+            "любой (все версии) или конкретная версия")
+        self.health_version.addItem("Как при установке (выбранная версия)", userData=None)
+        self.health_version.addItem("Все версии (любой лог Max)", userData="")
+        health_filter_row.addWidget(self.health_version)
+
+        health_filter_row.addWidget(QLabel("Показать:"))
+        self.health_origin = QComboBox()
+        self.health_origin.setToolTip("Фильтр «своё / чужое»: запись реестра программы или "
+                                      "найденное сканом вне программы")
+        self.health_origin.addItem("все", userData=health_check.ORIGIN_ALL)
+        self.health_origin.addItem("только своё", userData=health_check.ORIGIN_OWN)
+        self.health_origin.addItem("только чужое", userData=health_check.ORIGIN_FOREIGN)
+        self.health_origin.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
+        health_filter_row.addWidget(self.health_origin)
+
+        health_filter_row.addWidget(QLabel("Тип:"))
+        self.health_kind = QComboBox()
+        self.health_kind.setToolTip("Фильтр по виду компонента")
+        self.health_kind.addItem("все типы", userData="")
+        for label in sorted(set(health_check.KIND_LABELS.values())):
+            self.health_kind.addItem(label, userData=label)
+        self.health_kind.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
+        health_filter_row.addWidget(self.health_kind)
+
+        health_filter_row.addWidget(QLabel("Сортировка:"))
+        self.health_sort = QComboBox()
+        self.health_sort.setToolTip("Порядок строк списка проверки")
+        for sort_key in health_check.SORT_KEYS:
+            self.health_sort.addItem(health_check.SORT_LABELS.get(sort_key, sort_key),
+                                     userData=sort_key)
+        self.health_sort.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
+        health_filter_row.addWidget(self.health_sort)
+
+        health_filter_row.addWidget(QLabel("🔎 Поиск:"))
+        self.health_search = QLineEdit()
+        self.health_search.setPlaceholderText("имя, путь…")
+        self.health_search.setClearButtonEnabled(True)
+        self.health_search.textChanged.connect(lambda _text: self.apply_health_filters())
+        health_filter_row.addWidget(self.health_search, 1)
+        health_layout.addLayout(health_filter_row)
 
         health_buttons = QHBoxLayout()
         self.btn_health_all = QPushButton("✅ Выбрать все")
@@ -986,11 +1138,13 @@ class MainWindow(QMainWindow):
         self.health_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.health_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.health_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        health_layout.addWidget(self.health_table)
+        _stretch_table(self.health_table, 200)
+        health_layout.addWidget(self.health_table, 1)
         self.health_summary = QLabel("Проверено: 0")
         health_layout.addWidget(self.health_summary)
         self.tabs.addTab(health_page, "🩺 Проверка работоспособности")
         self._health_items: List[health_check.CheckItem] = []
+        self._health_all_items: List[health_check.CheckItem] = []
         self._health_results: List[health_check.CheckResult] = []
 
         # --- §13 (B20): вкладка «Оценка системы» — железо под версию Max и под сцену .max ---
@@ -1035,7 +1189,8 @@ class MainWindow(QMainWindow):
         self.estimate_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.estimate_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.estimate_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        estimate_layout.addWidget(self.estimate_table)
+        _stretch_table(self.estimate_table, 180)
+        estimate_layout.addWidget(self.estimate_table, 2)
 
         estimate_layout.addWidget(QLabel(
             "🎬 Оценка сцены .max (по последнему результату вкладки «Анализ сцены»):"))
@@ -1053,8 +1208,10 @@ class MainWindow(QMainWindow):
 
         self.scene_estimate_view = QTextEdit()
         self.scene_estimate_view.setReadOnly(True)
-        self.scene_estimate_view.setMaximumHeight(140)
-        estimate_layout.addWidget(self.scene_estimate_view)
+        self.scene_estimate_view.setMinimumHeight(80)
+        self.scene_estimate_view.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                               QSizePolicy.Policy.Expanding)
+        estimate_layout.addWidget(self.scene_estimate_view, 1)
 
         self.estimate_disclaimer = QLabel("ℹ️ " + system_estimate.DISCLAIMER)
         self.estimate_disclaimer.setStyleSheet("color:#555;")
@@ -1140,17 +1297,74 @@ class MainWindow(QMainWindow):
                 if column == 0:
                     item.setData(Qt.UserRole, meta)
                 self.installed_table.setItem(row, column, item)
+        # §20 A01: счётчики на вкладке «Удаление»
+        self.installed_summary.setText(
+            f"📦 Установленные скрипты: всего {len(rows)} — своих (реестр программы) "
+            f"{len(reg)}, вне программы {len(foreign)}; версий 3ds Max в скане: {len(targets)}")
         self.log_msg(f"Таблица обновлена: {len(reg)} записей реестра, "
                      f"{len(foreign)} вне программы")
 
-    # --- §11 (B19): окружение 3ds Max — рендеры, плагины, мосты, софт, патчи ---
+    # --- §11 (B19) / §20 A03: окружение 3ds Max — рендеры, плагины, мосты, софт, патчи ---
+    def refresh_max_choice_lists(self) -> None:
+        """§20: списки версий Max — для скана «Окружения» и лога проверки работоспособности."""
+        years: List[str] = []
+        for version in MaxDetector.get_versions():
+            year = str(version.get("version") or "").strip()
+            if year and year not in years:
+                years.append(year)
+        years.sort(key=lambda year: int(year) if year.isdigit() else 0, reverse=True)
+
+        current = self.env_version.currentData()
+        self.env_version.blockSignals(True)
+        self.env_version.clear()
+        self.env_version.addItem(environment_scan.SYSTEM_VERSION_LABEL, userData="")
+        for year in years:
+            self.env_version.addItem(f"3ds Max {year}", userData=year)
+        index = self.env_version.findData(current if current is not None else "")
+        self.env_version.setCurrentIndex(index if index >= 0 else 0)
+        self.env_version.blockSignals(False)
+
+        current_health = self.health_version.currentData()
+        self.health_version.blockSignals(True)
+        self.health_version.clear()
+        self.health_version.addItem("Как при установке (выбранная версия)", userData=None)
+        self.health_version.addItem("Все версии (любой лог Max)", userData="")
+        for year in years:
+            self.health_version.addItem(f"только 3ds Max {year}", userData=year)
+        if current_health is None:
+            self.health_version.setCurrentIndex(0)
+        else:
+            index = self.health_version.findData(current_health)
+            self.health_version.setCurrentIndex(index if index >= 0 else 0)
+        self.health_version.blockSignals(False)
+
+    def on_env_scan_changed(self, _index: int = -1) -> None:
+        """§20 A03: смена версии Max в списке — пересканировать окружение заново."""
+        self.refresh_environment_table()
+
     def refresh_environment_table(self, verbose: bool = False) -> None:
-        """Пересканировать окружение Max (только чтение) и заполнить таблицу вкладки."""
+        """Пересканировать окружение Max (только чтение) для выбранной версии/системы."""
+        version = str(self.env_version.currentData() or "")
         components = environment_scan.scan_environment(
-            log=self.log_msg if verbose else None)
+            max_version=version, log=self.log_msg if verbose else None)
         self._environment_components = components
-        self.env_table.setRowCount(len(components))
-        for row, component in enumerate(components):
+        self.apply_environment_filters()
+        if verbose:
+            suffix = f" (срез: 3ds Max {version} + общие для системы)" if version else ""
+            self.log_msg(f"🔄 Таблица «Окружение Max» обновлена: {len(components)}{suffix}")
+
+    def apply_environment_filters(self) -> None:
+        """§20 A03: фильтр (поиск/тип) и сортировка (тип/вендор/имя/версия) таблицы окружения."""
+        components = self._environment_components
+        shown = environment_scan.sort_components(
+            environment_scan.filter_components(
+                components,
+                query=self.env_search.text(),
+                kind=self.env_kind.currentData() or "",
+                max_version=str(self.env_version.currentData() or "")),
+            self.env_sort.currentData() or environment_scan.SORT_KIND)
+        self.env_table.setRowCount(len(shown))
+        for row, component in enumerate(shown):
             extra = f" (+{len(component.paths) - 1})" if len(component.paths) > 1 else ""
             values = (component.name,
                       component.kind_label,
@@ -1160,10 +1374,16 @@ class MainWindow(QMainWindow):
                       (component.path or "—") + extra,
                       component.source or "—")
             for column, value in enumerate(values):
-                self.env_table.setItem(row, column, QTableWidgetItem(value))
-        self.env_summary.setText("🌍 " + environment_scan.summary_line(components))
-        if verbose:
-            self.log_msg(f"🔄 Таблица «Окружение Max» обновлена: {len(components)}")
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                self.env_table.setItem(row, column, item)
+        suffix = ""
+        if len(shown) != len(components):
+            suffix += f"; показано: {len(shown)} из {len(components)}"
+        version = str(self.env_version.currentData() or "")
+        if version:
+            suffix += f"; срез: 3ds Max {version} (+ общие для системы)"
+        self.env_summary.setText("🌍 " + environment_scan.summary_line(shown) + suffix)
 
     def export_environment_report(self) -> None:
         """Экспорт отчёта «Окружение Max» (txt/json) — перенос на ПК и оценка чужого ПК."""
@@ -1254,25 +1474,42 @@ class MainWindow(QMainWindow):
             for column, value in enumerate(values):
                 self.scene_table.setItem(row, column, QTableWidgetItem(str(value)))
 
-    # --- §12: проверка работоспособности (3ds Max ЗАПУЩЕН пользователем) ---
+    # --- §12 / §20 A04: проверка работоспособности (3ds Max ЗАПУЩЕН пользователем) ---
     def refresh_health_table(self) -> None:
         """Список для проверки: записи реестра программы + найденное сканом «вне программы»."""
         items = health_check.collect_items(get_registry(), self._install_targets())
-        self._health_items = items
+        self._health_all_items = items
         self._health_results = []
+        self.apply_health_filters()
+        self.health_summary.setText(f"Проверено: 0 (в списке: {len(items)})")
+        self.health_status.setText("3ds Max: проверка не выполнялась")
+        self.log_msg(f"🩺 Список для проверки обновлён: {len(items)} "
+                     f"(где искали: {health_check.SOURCES_TEXT})")
+
+    def apply_health_filters(self) -> None:
+        """§20 A04: фильтр (своё/чужое, вид, поиск) и сортировка списка проверки."""
+        items = health_check.sort_items(
+            health_check.filter_items(
+                self._health_all_items,
+                origin=self.health_origin.currentData() or health_check.ORIGIN_ALL,
+                kind=self.health_kind.currentData() or "",
+                query=self.health_search.text()),
+            self.health_sort.currentData() or health_check.SORT_NAME)
+        self._health_items = items
         self.health_table.setRowCount(len(items))
         for row, item in enumerate(items):
             check_cell = QTableWidgetItem("")
             check_cell.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
             check_cell.setCheckState(Qt.CheckState.Unchecked)
             self.health_table.setItem(row, 0, check_cell)
-            values = (item.name, item.kind_label, item.version or "—", item.files_label,
-                      "", "")
+            # 1 — имя, 2 — тип, 3 — версия Max, 4 — своё/чужое, 5 — где искал,
+            # 6 — статус (заполняется проверкой), 7 — примечание
+            values = (item.name, item.kind_label, item.version or "—", item.origin_label,
+                      item.path_label, "", "")
             for offset, value in enumerate(values):
-                self.health_table.setItem(row, offset + 1, QTableWidgetItem(str(value)))
-        self.health_summary.setText(f"Проверено: 0 (в списке: {len(items)})")
-        self.health_status.setText("3ds Max: проверка не выполнялась")
-        self.log_msg(f"🩺 Список для проверки обновлён: {len(items)}")
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                self.health_table.setItem(row, offset + 1, cell)
 
     def set_all_health_checked(self, checked: bool) -> None:
         """Отметить все / снять все флажки в таблице проверки."""
@@ -1291,6 +1528,14 @@ class MainWindow(QMainWindow):
                 selected.append(self._health_items[row])
         return selected
 
+    def _health_selected_version(self) -> str:
+        """§20 A04: какой лог Max смотреть — выбранная версия, любая или конкретная."""
+        data = self.health_version.currentData()
+        if data is None:                       # «Как при установке (выбранная версия)»
+            ver = self.ver.currentData()
+            return str(ver.get("version", "")) if ver else ""
+        return str(data)
+
     def run_health_check(self) -> None:
         """Проверить отмеченные скрипты: процесс 3ds Max, его лог и файлы на диске."""
         items = self._health_checked_items()
@@ -1299,8 +1544,7 @@ class MainWindow(QMainWindow):
                 "Проверено: 0 — отметьте скрипты (или «Выбрать все»)")
             self.log_msg("⚠️ Проверка не запущена: не отмечено ни одного скрипта")
             return
-        data = self.ver.currentData()
-        version = str(data.get("version", "")) if data else ""
+        version = self._health_selected_version()
         context = health_check.build_context(version=version)
         results = health_check.check_items(items, context)
         self._health_results = results
@@ -1309,8 +1553,8 @@ class MainWindow(QMainWindow):
             row = row_of.get(id(result.item))
             if row is None:
                 continue
-            self.health_table.setItem(row, 5, QTableWidgetItem(result.status_label))
-            self.health_table.setItem(row, 6, QTableWidgetItem(result.message))
+            self.health_table.setItem(row, 6, QTableWidgetItem(result.status_label))
+            self.health_table.setItem(row, 7, QTableWidgetItem(result.message))
         status = f"{context.processes_label} · {context.log_label}"
         if context.note:
             status += f" · {context.note}"
@@ -1369,8 +1613,11 @@ class MainWindow(QMainWindow):
             self.refresh_system_estimate()
         estimate = system_estimate.estimate_for_max(year, system=self._system_info)
         self._system_estimate = estimate
+        evidence = (estimate.requirements_evidence or "").strip()
+        evidence_note = f"; требования: {evidence}" if evidence else ""
         self.estimate_verdict.setText(
-            f"Вердикт: {estimate.verdict_label} — {estimate.message} (оценка, не гарантия)")
+            f"Вердикт: {estimate.verdict_label} — {estimate.message} "
+            f"(оценка, не гарантия{evidence_note})")
         self.estimate_table.setRowCount(len(estimate.details))
         for row, detail in enumerate(estimate.details):
             values = (detail.title, detail.required, detail.actual,
@@ -1537,6 +1784,7 @@ class MainWindow(QMainWindow):
             self._remember_version_selection()
         elif interactive:
             QMessageBox.information(self, "3ds Max не найден", NO_MAX_DETAIL)
+        self.refresh_max_choice_lists()   # §20: версии Max для «Окружения» и проверки
         self.update_deploy_button_state()
 
     def open_folder(self):

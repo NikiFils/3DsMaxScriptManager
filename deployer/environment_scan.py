@@ -33,8 +33,10 @@ Server, Vantage, Backburner) и патчей/сервис-паков 3ds Max. Н
 API:
 * `classify(text) -> Match | None` — вендор/тип/продукт или `None` («не окружение Max»);
 * `max_years(text) -> tuple[str, ...]` — годы Max из имени;
-* `scan_environment(...) -> list[EnvComponent]` — сам скан (источники можно подменить
-  для headless-тестов: `entries`, `env`, `package_roots`, `vendor_dirs`);
+* `scan_environment(..., max_version="") -> list[EnvComponent]` — сам скан (источники можно
+  подменить для headless-тестов: `entries`, `env`, `package_roots`, `vendor_dirs`);
+  `max_version` — срез «окружение для 3ds Max <год>» (§20, `matches_max_version`);
+* `filter_components` (поиск/тип/версия), `sort_components` (тип/вендор/имя/версия) — §20;
 * `summary`/`summary_line`, `format_report` (txt), `to_json`, `write_report`.
 """
 from __future__ import annotations
@@ -560,6 +562,85 @@ def _scan_packages(collector: _Collector, roots: Sequence[Any]) -> int:
     return added
 
 
+# --- Сортировка и фильтры (§20 A03) ---------------------------------------------------
+
+# Подпись пункта «вся система» в выпадающем списке версии Max
+SYSTEM_VERSION_LABEL = "Вся система"
+
+SORT_KIND = "kind"
+SORT_VENDOR = "vendor"
+SORT_NAME = "name"
+SORT_VERSION = "version"
+SORT_KEYS: Tuple[str, ...] = (SORT_KIND, SORT_VENDOR, SORT_NAME, SORT_VERSION)
+SORT_LABELS: Dict[str, str] = {
+    SORT_KIND: "тип → имя",
+    SORT_VENDOR: "вендор → имя",
+    SORT_NAME: "имя",
+    SORT_VERSION: "версия (новее сверху)",
+}
+
+
+def version_key(text: Any) -> Tuple[int, ...]:
+    """`'6.10.06'` → (6, 10, 6); нечисловое — пустой кортеж (ключ сортировки по версии)."""
+    return tuple(int(chunk) for chunk in re.findall(r"\d+", str(text or ""))[:4])
+
+
+def matches_max_version(component: EnvComponent, max_version: Any) -> bool:
+    """Подходит ли компонент срезу «окружение для 3ds Max <год>».
+
+    Компонент с известными версиями Max остаётся, только если среди них есть выбранная;
+    компонент без привязки к версии (Chaos Vantage, Deadline, Cosmos…) — общий для системы
+    и остаётся всегда. `max_version` пустая — подходит всё («вся система»).
+    """
+    year = str(max_version or "").strip()
+    if not year:
+        return True
+    if not component.max_versions:
+        return True
+    return year in component.max_versions
+
+
+def filter_components(components: Sequence[EnvComponent], query: Any = "", kind: Any = "",
+                      max_version: Any = "") -> List[EnvComponent]:
+    """Фильтр «Окружения Max»: поиск (имя/вендор/путь), тип (`KIND_*` или подпись типа) и версия Max."""
+    needle = str(query or "").strip().lower()
+    wanted_kind = str(kind or "").strip()
+    if wanted_kind in ("all", "все"):
+        wanted_kind = ""
+    result: List[EnvComponent] = []
+    for component in components:
+        if wanted_kind and wanted_kind not in (component.kind, component.kind_label):
+            continue
+        if not matches_max_version(component, max_version):
+            continue
+        if needle:
+            haystack = " ".join((component.name, component.vendor, component.kind_label,
+                                 component.version, component.max_version, component.path,
+                                 " ".join(component.display_names),
+                                 " ".join(component.sources))).lower()
+            if needle not in haystack:
+                continue
+        result.append(component)
+    return result
+
+
+def sort_components(components: Sequence[EnvComponent],
+                    key: Any = SORT_KIND) -> List[EnvComponent]:
+    """Сортировка «Окружения Max»: по типу (`KIND_ORDER`), вендору, имени или версии продукта."""
+    order = {kind: index for index, kind in enumerate(KIND_ORDER)}
+    items = list(components)
+    if key == SORT_VENDOR:
+        items.sort(key=lambda item: (item.vendor.lower(), item.name.lower()))
+    elif key == SORT_NAME:
+        items.sort(key=lambda item: item.name.lower())
+    elif key == SORT_VERSION:
+        items.sort(key=lambda item: (tuple(-part for part in version_key(item.version)),
+                                     item.name.lower()))
+    else:
+        items.sort(key=lambda item: (order.get(item.kind, len(KIND_ORDER)), item.name.lower()))
+    return items
+
+
 # --- Скан целиком ---------------------------------------------------------------------
 
 def scan_environment(entries: Optional[Sequence[Dict[str, str]]] = None,
@@ -567,7 +648,8 @@ def scan_environment(entries: Optional[Sequence[Dict[str, str]]] = None,
                      package_roots_override: Optional[Sequence[Any]] = None,
                      vendor_dirs: Optional[Sequence[Tuple[str, str, bool]]] = None,
                      log: Optional[Callable[[str], None]] = None,
-                     log_error: Optional[Callable[[str], None]] = None
+                     log_error: Optional[Callable[[str], None]] = None,
+                     max_version: Any = ""
                      ) -> List[EnvComponent]:
     """Скан окружения 3ds Max: список компонентов (только чтение).
 
@@ -576,6 +658,10 @@ def scan_environment(entries: Optional[Sequence[Dict[str, str]]] = None,
     `APPDATA`, `LOCALAPPDATA`), `package_roots_override` — подмена папок
     `ApplicationPlugins`, `vendor_dirs` — подмена `VENDOR_DIRS`. Всё это для
     headless-тестов на temp-дереве; в программе достаточно `scan_environment()`.
+
+    §20 A03: `max_version` — срез «окружение для 3ds Max <год>»: остаются компоненты,
+    привязанные к этой версии, и общие для системы (без привязки к версии); пусто —
+    вся система (`matches_max_version`).
 
     Ничего не устанавливает, не удаляет и не пишет: только чтение реестра и папок.
     """
@@ -590,6 +676,8 @@ def scan_environment(entries: Optional[Sequence[Dict[str, str]]] = None,
              else [Path(root) for root in package_roots_override])
     _scan_packages(collector, roots)
     components = collector.components()
+    if str(max_version or "").strip():
+        components = filter_components(components, max_version=max_version)
     if log:
         log(f"🔎 Окружение 3ds Max: {summary_line(components)}")
     return components

@@ -18,8 +18,8 @@
     * `--hidden-import PySide6`, `psutil` (+ сторонние модули из AST точки входа);
     * `--add-data "<корень>\\system_requirements.json;."` — справочник требований
       внутри `.exe` (в onefile он читается из `_MEIPASS`, см. `deployer\\system_estimate.py`);
-    * `--icon` из `icon.ico` в корне проекта (§18: PNG→ICO через Pillow) — для обоих `.exe`;
-      `GitHub\\icon\\*.ico` — запасное место, если `icon.ico` в корне нет.
+    * `--icon` из `GitHub\\icon\\icon.ico` (§20: единственное место иконки, в корне `icon.ico`
+      нет) — для обоих `.exe`; файла нет — сборка без иконки (других мест не ищем).
 
 Пакет `deployer\\` попадает в сборку сам — его импортирует `main.pyw`.
 
@@ -89,9 +89,9 @@ LAUNCHER_HIDDEN_IMPORTS = ("tkinter",)
 EXTRA_DATA_FILES = ("system_requirements.json",)
 LAUNCHER_MISSING_TEXT = "launcher.pyw не найден, пропуск"
 
-# Иконка: `--icon` -> корень проекта (`icon.ico`, §18) -> `GitHub\icon\*.ico`.
+# Иконка (§20 A06): единственное место — `GitHub\icon\icon.ico` (в корне иконки нет).
 ICON_DIR = Path("GitHub") / "icon"
-ICON_CANDIDATES = ("icon.ico", "app.ico", "logo.ico")
+ICON_NAME = "icon.ico"
 
 # Импорт любого из этих модулей означает оконное приложение: .exe собирается
 # без окна консоли, даже если точка входа — обычный .py.
@@ -465,21 +465,23 @@ def check_pyinstaller(log):
     return False
 
 
-def icon_search_dirs(root):
-    """Где искать иконку: сначала корень проекта, затем `GitHub\\icon`."""
-    return (root, root / ICON_DIR)
+def icon_path(root):
+    """§20 A06: путь иконки — `GitHub\\icon\\icon.ico` в корне проекта."""
+    return root / ICON_DIR / ICON_NAME
 
 
 def find_icon(root, name, opts, log=None):
-    """Иконка для .exe (§16: `GitHub\\icon\\*.ico`, если есть).
+    """Иконка для .exe (§20 A06: только `GitHub\\icon\\icon.ico`).
 
     Порядок поиска:
 
     1. явный `--icon` (путь относительно корня проекта) — если файла нет,
        предупреждаем и собираем без иконки;
-    2. корень проекта и `GitHub\\icon`: сначала `<Имя>.ico`, `icon.ico`,
-       `app.ico`, `logo.ico`, затем любой первый `*.ico` в папке;
-    3. иконки нет — собираем без иконки молча.
+    2. `GitHub\\icon\\icon.ico` в корне проекта;
+    3. файла нет — собираем без иконки (в корне и других папках иконку не ищем — §20).
+
+    `name` оставлен в подписи для совместимости вызовов: имя `.exe` на путь
+    иконки больше не влияет (раньше искали `<Имя>.ico`).
     """
     if opts.icon:
         raw = Path(opts.icon).expanduser()
@@ -489,17 +491,9 @@ def find_icon(root, name, opts, log=None):
         say(f"[ВНИМАНИЕ] Иконка не найдена. Сборка будет выполнена без иконки. "
             f"Указан --icon {opts.icon}, проверен путь {path}", log)
         return None
-    for directory in icon_search_dirs(root):
-        if not directory.is_dir():
-            continue
-        icons = sorted(p for p in directory.glob("*.ico") if p.is_file())
-        if not icons:
-            continue
-        for wanted in (name + ".ico", *ICON_CANDIDATES):
-            for path in icons:
-                if path.name.lower() == wanted.lower():
-                    return path
-        return icons[0]
+    path = icon_path(root)
+    if path.is_file():
+        return path
     return None
 
 

@@ -15,6 +15,49 @@
 
 ## Записи
 
+## 17.12.2026 — §20: UI-порядок — вкладки «Установка»/«Удаление», растяжение/скролл, фильтры/сортировка, футер, справочник 2025–2027, иконка `GitHub\icon\icon.ico`
+
+* **Вкладки (§20 A01):** «📦 Скрипты» разделена на «📥 Установка» (drop, очередь, версия Max,
+  «Блок если Max запущен», «Установить», «Обновить список версий», «Открыть папку скриптов»,
+  «Подготовить перетаскивание в Max», «Проверять совместимость», прогресс, «Отчёт установки»,
+  «Очистить отчёт») и «🗑 Удаление» (таблица «Установленные скрипты» 6 колонок, «Обновить»
+  со сканом стандартных папок, «Удалить выбранное», счётчики `installed_summary`).
+  Журнал — один общий, внизу окна под вкладками в `QSplitter` (`main_splitter`, 4:1): виден
+  на всех вкладках, не дублируется, тянется мышью. Футер `self.footer` — название, код,
+  версия и автор только из `app_meta.py`; «О программе»/«Справка» — в меню «Справка».
+* **Растяжение (§20 A02):** `_stretch_table` — `Expanding` по обеим осям, min высоты
+  140–200 px, прокрутка по пикселям, строки 24 px; очередь — `Expanding`; `log_view` без
+  `setMaximumHeight(80)` (min 90); таблицы в layout со stretch; `scene_estimate_view` min 80.
+  Offscreen: 1000×700 и 900×620 — таблицы и журнал не схлопываются.
+* **Окружение Max (§20 A03):** `environment_scan`: `matches_max_version` (компоненты версии +
+  общие без привязки), `filter_components` (поиск/тип/версия), `sort_components` (тип/вендор/
+  имя/версия), `SORT_KEYS`/`SORT_LABELS`, `SYSTEM_VERSION_LABEL`,
+  `scan_environment(max_version=…)`; вкладка: «🎯 Версия Max для скана» («Вся система»/
+  установленные), поиск, тип, сортировка, сводка «показано N из M» / «срез: 3ds Max 2024
+  (+ общие для системы)».
+* **Проверка (§20 A04):** `health_check`: `CheckItem.origin_label`/`path_label`, `ORIGIN_*`,
+  `ORIGIN_LABELS`, `SOURCES_TEXT`, `SORT_KEYS`/`SORT_LABELS`, `filter_items`, `sort_items`,
+  `collect_items(…, origin, kind, query, max_version)`; таблица 8 колонок (`HEALTH_COLUMNS`:
+  флажок, имя, тип, версия Max, «Своё/чужое», «Где искал (путь)», статус, примечание);
+  фильтры «Показать» (все/своё/чужое), «Тип», поиск, сортировка; «🎯 Версия Max (лог)»
+  (как при установке / все версии / конкретная) → `build_context(version=…)`; статус —
+  колонка 6, примечание — 7.
+* **Справочник (§20 A05):** `system_requirements.json` + 2015–2020, 2025–2027
+  (`evidence: "оценка"`, свой `source`, `estimated_note`); 2014/2021–2024 — «документация»
+  как было; вердикт показывает основание: «… (оценка, не гарантия; требования: оценка)».
+* **Иконка (§20 A06):** `GitHub\icon\icon.ico` — единственное место; `build_exe.py`
+  (`ICON_NAME`, `icon_path`, `find_icon` без поиска в корне, `icon_search_dirs` удалён),
+  `launcher.pyw` (`ICON_DIR = GitHub\icon`, `iconbitmap` оттуда); `.gitignore`: `GitHub/*` +
+  `!GitHub/icon/` + `GitHub/icon/*` + `!GitHub/icon/icon.ico`; `icon.ico` из корня удалён
+  (Заказчик; удаление зафиксировано коммитом §20).
+* **Проверено:** `test\_check20.py` — **141/141**; `test\_smoke20.py` — **72/72**;
+  `build_exe.py --dry-run --no-pause` — 2 цели + `--icon "<корень>\GitHub\icon\icon.ico"`,
+  `OUT\`/`build\` не созданы. Тесты удалены.
+* **Память:** `project-map.md`, `backlog.md`, `changelog.md` (+`changelog_arch.md` — §15
+  и §16 дословно), `requirements-audit.md` §5.19. Коммит §20; `old\`, `test\` не в коммите.
+
+## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
+
 ## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
 
 * **Иконка (§18 A01):** `GitHub\icon\Иконка менеджера скриптов 3ds Max.png` (1254×1254, RGB,
@@ -50,64 +93,10 @@
   `changelog.md` (+`changelog_arch.md` — §12 дословно), `requirements-audit.md` §5.18.
   Коммит §18; `old\`, `test\` не в коммите.
 
-## 17.12.2026 — §16: уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)
-
-* **Уборка корня:** `__pycache__\` удалён; `.gitignore` (`__pycache__/`, `*.pyc` уже были) +
-  `*.spec`; `стартовый пакет на изучение\` не трогался.
-* **Пакет `deployer\` (логика не менялась):** `git mv` 13 модулей — `installers`,
-  `registry_store`, `inventory`, `compat`, `environment_scan`, `health_check`, `log_manager`,
-  `max_detect`, `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`,
-  `system_estimate` + новый `__init__.py`; внутри относительные импорты (`from . import ...`,
-  `from .installers import Target`), `app_meta` — по-прежнему из корня. `system_estimate`:
-  `REQUIREMENTS_FILE` = `<корень>\system_requirements.json` (`_requirements_dir()`: в `.exe` —
-  `sys._MEIPASS`). `main.pyw` — `from deployer import ...`; `app_meta` в корне.
-* **Сборщик:** `build_exe.py` (корень; адаптация кита `_exe\build_exe.py`): `main.pyw` →
-  `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6`, `psutil`,
-  `--add-data "<корень>\system_requirements.json;."`), `launcher.pyw` →
-  `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»), иконка из
-  `GitHub\icon\*.ico` (сейчас только PNG — без иконки), `--dry-run`, лог `OUT\build.log`,
-  повтор при `0xC0000142`, pip не вызывает, пути — `__file__`/`pathlib`. `build.bat` —
-  двойной клик → `py -3 build_exe.py` (ASCII-only). Сборка `.exe` не выполнялась, `OUT\` пуст (§19).
-* **Проверено:** headless-импорт 13 модулей `deployer.*` (Qt не импортирован), справочник
-  найден, оценка 2024 — «потянет»; `build_exe.py --dry-run --no-pause` — одна цель + пропуск
-  лончера; адаптированные копии прежних тестов (`test\`, удалены): `_check12` 123/123,
-  `_check13` 145/145, `_smoke12` 53/54 (S1 «вкладок 4» — известный), `_smoke13` 48/48.
-* Память: `project-map.md` (+архив), `backlog.md` (B29 — частично; история §8–§15 в
-  `backlog_arch.md`), `requirements-audit.md` §5.17, `changelog.md`. Коммит §16; `old\`, `test\`
-  не в коммите.
-
-
-## 17.12.2026 — §15: аудит стартового пакета (exe / GitHub / лаунчер) + план §16–§19
-
-* **Аудит `стартовый пакет на изучение\` (48 файлов, 373 235 Б) — только чтение, ничего не
-  запускалось, `.env`/токены не выводились.** `_exe\` — универсальный `build_exe.py`
-  (972 стр., `MIN_PYTHON=(3,10)`, автопоиск `*.pyw`/`*.py`, лончер по `launcher` в имени,
-  hidden-import из AST + `COMMON_HIDDEN_IMPORTS`, правило `flet_web`, иконка из корня или
-  `_github-kit\icon\`, лог `OUT\build.log`, повтор при `0xC0000142`, pip внутри нет,
-  **ключа `--add-data` нет**); `_github-kit\` — `github_config.py` (токен из
-  `GITHUB_TOKEN`/`.env` → `GH_TOKEN`, `masked()`, `run_gh()`, `check_auth()`),
-  `screenshot.py`, `screenshot_window.py` (PrintWindow, `uppercut-windows-window-capture`),
-  `icon\`, `templates\` (`python-ci.yml` и др.); `_Starter-kit\` — `templates\*` совпали с
-  нашими по SHA-256, `workflow.md` в проекте новее; `wrk\` — не копируется; `примеры из
-  других программ\` — лаунчеры ArtFlow (923 стр.) и PixForge (958 стр.): tkinter, список
-  `REQUIRED_PACKAGES` из кода через `ast`, `pip install --user --upgrade`, лог, skip-файл,
-  CLI `--check`/`--install`, сборщик PixForge (586 стр.), `ArtFlow_launcher.spec`.
-* **Факты (17.12.2026):** Python 3.15.2; `pyinstaller` **6.22.3** установлен в 3.15.2;
-  `gh` **2.105.0**, `gh auth status` → NikiFils (keyring), active; `run_gh()` пока
-  откажет: в `_github-kit\.env` только `REMOTE_PC_MCP_TOKEN`, `GITHUB_TOKEN` не задан;
-  `git remote` нет, ветка `master`; Pillow и `uppercut` установлены.
-* **Выбранные варианты:** сборка — кит `_exe\` (копировать целиком, `py -3
-  _exe\build_exe.py`); выкладка — кит `_github-kit\` + `gh release create` (`.exe` никогда
-  не в git); лаунчер — отдельный `3DSM_launcher.pyw` на tkinter. Риски для §16: нет
-  `--add-data` (наш `system_requirements.json`), имя `.exe` из имени папки, иконки нет,
-  CI ищет только `test_*.py`.
-* Создан `memory-bank\starter-kit-audit.md`; `requirements-audit.md` §5.16 (план §16–§19);
-  `backlog.md` — B29–B32; `project-map.md` — `стартовый пакет на изучение\`,
-  `starter-kit-audit.md`, строка сборки; `.gitignore` — `стартовый пакет на изучение/`.
-  Архивы: `changelog_arch.md` +§13, `project-map_arch.md` — 12 строк §4 (лимиты 12 КБ
-  соблюдены). Коммит §15; пакет в git не попал.
-
-> В `changelog_arch.md` перенесены дословно: «17.12.2026 — §12: анализ сцены .max
+> В `changelog_arch.md` перенесены дословно: «17.12.2026 — §15: аудит стартового пакета
+> (exe / GitHub / лаунчер) + план §16–§19» и «17.12.2026 — §16: уборка корня, пакет
+> `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)» (§20 — лимит 12 КБ);
+> «17.12.2026 — §12: анализ сцены .max
 > (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)» (§18 — лимит 12 КБ);
 > «17.12.2026 — §11: окружение 3ds Max —
 > рендеры, плагины, мосты, софт, патчи (B19 закрыта)» (§13 — лимит 12 КБ);

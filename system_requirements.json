@@ -7,8 +7,9 @@
   "checked_note": "Числа перенесены из документации Autodesk по версиям. Онлайн-сверка 17.12.2026 не выполнена: autodesk.com отвечает HTTP 403, web.archive.org — HTTP 429. Поэтому пометка «по документации» (не «проверено»); нет версии в справочнике — программа честно пишет «нет данных». Порог по числу ядер CPU и запас диска — оценка (Autodesk число ядер не задаёт, а для диска называет только минимум).",
   "evidence_labels": {
     "документация": "по документации Autodesk",
-    "оценка": "оценка программы (документация не задаёт число)"
+    "оценка": "оценка (документация онлайн не сверялась)"
   },
+  "estimated_note": "§20: версии 2015–2020 и 2025–2027 добавлены как оценка по аналогии с соседними версиями — у них evidence = «оценка» и свой source; числа — ориентир, а не цитата документации Autodesk. Версии 2014 и 2021–2024 — evidence = «документация» (как было в §13).",
   "versions": {
     "2014": {
       "evidence": "документация",
@@ -33,6 +34,156 @@
         "note": "Нужна видеокарта с DirectX 11 (Nitrous)."
       },
       "disk_gb": {"min": 5, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2015": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2014 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 7601,
+        "min_name": "Windows 7 SP1 / 8 / 8.1 (64-bit) — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 4,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE2) — оценка по аналогии с 2014."
+      },
+      "ram_gb": {"min": 4, "recommended": 8},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": null,
+        "api": "DirectX 11",
+        "note": "DirectX 11 (Nitrous) — оценка."
+      },
+      "disk_gb": {"min": 5, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2016": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2014/2015 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 7601,
+        "min_name": "Windows 7 SP1 / 8 / 8.1 / 10 (64-bit) — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 4,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE2) — оценка по аналогии с 2015."
+      },
+      "ram_gb": {"min": 4, "recommended": 8},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": null,
+        "api": "DirectX 11",
+        "note": "DirectX 11 (Nitrous) — оценка."
+      },
+      "disk_gb": {"min": 5, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2017": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2014/2021 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 10240,
+        "min_name": "Windows 10 (64-bit) — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "DirectX 11 — оценка."
+      },
+      "disk_gb": {"min": 8, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2018": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2017/2021 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 10240,
+        "min_name": "Windows 10 (64-bit) — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "DirectX 11 — оценка."
+      },
+      "disk_gb": {"min": 8, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2019": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2021 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 17134,
+        "min_name": "Windows 10 (1803) и новее, 64-bit — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "DirectX 11 — оценка."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2020": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2021 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 17763,
+        "min_name": "Windows 10 (1809) и новее, 64-bit — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "DirectX 11 — оценка."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки (оценка)."}
     },
     "2021": {
       "evidence": "документация",
@@ -129,6 +280,81 @@
         "note": "Разрешение 1920x1080, 32-bit цвет."
       },
       "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2025": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2024 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 19044,
+        "min_name": "Windows 10 (22H2) и новее или Windows 11 — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2; для Arnold — AVX2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "DirectX 11/12 — оценка."
+      },
+      "disk_gb": {"min": 12, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2026": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2024/2025 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 19044,
+        "min_name": "Windows 10 (22H2) и новее или Windows 11 — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2; для Arnold — AVX2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 12",
+        "note": "DirectX 12 — оценка."
+      },
+      "disk_gb": {"min": 12, "recommended": null, "note": "Свободное место для установки (оценка)."}
+    },
+    "2027": {
+      "evidence": "оценка",
+      "source": "оценка по аналогии с 3ds Max 2024–2026 (документация Autodesk онлайн не сверялась)",
+      "note": "§20: версии не было в справочнике; числа — ориентир, а не цитата документации.",
+      "os": {
+        "family": "windows",
+        "min_build": 19044,
+        "min_name": "Windows 10 (22H2) и новее или Windows 11 — оценка",
+        "note": "Только 64-bit сборка (оценка)."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE4.2; для Arnold — AVX2) — оценка."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 12",
+        "note": "DirectX 12 — оценка."
+      },
+      "disk_gb": {"min": 12, "recommended": null, "note": "Свободное место для установки (оценка)."}
     }
   }
 }

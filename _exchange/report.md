@@ -1,109 +1,100 @@
-# Отчёт §18 — лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
+# Отчёт §20 — UI-порядок: вкладки «Установка»/«Удаление», растяжение/скролл, сортировка/фильтры, футер, выбор версии, справочник 2025–2027, иконка `GitHub\icon\icon.ico`
 
-> **Scope Warning:** создано/изменено > 5 файлов: `launcher.pyw` (новый), `icon.ico` (новый),
-> `main.pyw`, `build_exe.py` (docstring), память (`project-map.md` + архивы, `backlog.md` +
-> `backlog_arch.md`, `changelog.md` + `changelog_arch.md`, `requirements-audit.md`),
-> `_exchange\report.md`. `APP_VERSION` = 1.0 не менялся; `OUT\` пуст (фактическая сборка —
-> §19); `old\`, `test\`, `GitHub\icon\*.png`, `стартовый пакет на изучение\` не тронуты.
+> **Scope Warning:** изменяется > 5 файлов: `main.pyw`, `deployer\environment_scan.py`,
+> `deployer\health_check.py`, `system_requirements.json`, `build_exe.py`, `launcher.pyw`,
+> `.gitignore`, память (`project-map.md`, `backlog.md`, `changelog.md`, `requirements-audit.md`),
+> `_exchange\report.md`. `APP_VERSION` = 1.0 не меняется; `old\`, `test\`-данные, `OUT\`,
+> `screenshots\`, `стартовый пакет на изучение\` не трогаются.
 
 ## 0. Pre-flight
 
-Трассировка: `main.pyw:25–51` (`_module_present`, `_fail_missing_module`, цикл по `PySide6`,
-`psutil` до импорта Qt; `run_as_admin()` — после лока экземпляра и проверок), `main.pyw:66`
-(`from app_meta import …`), `build_exe.py:80–93,467–502` (цели `main.pyw` →
-`3Ds_Max_Script_Manager.exe`, `launcher.pyw` → `3DSM_Launcher.exe`; `find_icon`: `--icon` →
-корень → `GitHub\icon`, кандидаты `<Имя>.ico`, `icon.ico`, …), `requirements.txt:7–8`
-(`PySide6>=6.6`, `psutil>=5.9`), `GitHub\icon\` — только PNG 1254×1254 RGB (без альфа-канала,
-1.87 МБ), `app_meta.py` — 4 константы, `.gitignore:38` (`GitHub/` не версионируется),
-образцы — `PixForge_launcher.pyw` / `ArtFlow_launcher.pyw` (tkinter, `pip --user --upgrade`,
-лог, CLI `--check`/`--install`).
+Трассировка: `main.pyw:759–1064` (одна вкладка «📦 Скрипты»: drop/очередь/версия/кнопки/отчёт/
+`log_view.setMaximumHeight(80)`/таблица установленных; далее 4 вкладки), `:1147–1166`
+(`refresh_environment_table` без фильтров), `:1258–1320` (проверка: 7 колонок, без
+источника/пути), `:1363–1382` (оценка), `deployer\environment_scan.py:565–595` (нет версии),
+`deployer\health_check.py:100–118,282–301` (`CheckItem` без `origin_label`/пути),
+`system_requirements.json:12–133` (только 2014, 2021–2024), `build_exe.py:92–94,468–503`
+(иконка: корень → `GitHub\icon`), `launcher.pyw:126–127,584–624` (`icon.ico` в корне),
+`.gitignore:38` (`GitHub/` целиком в игноре), `icon.ico` в корне уже удалён Заказчиком.
 
-Конфликты: (1) `app_meta.py` в корне, лаунчер может быть в `OUT\` — статичный `import app_meta`
-(попадёт в `.exe`) + запасной импорт по пути (папка лончера → родитель); (2) `GitHub/` в
-`.gitignore` — `icon.ico` в **корень** (`build_exe.find_icon` ищет корень первым → иконку
-находят оба `.exe`); (3) `main.pyw` уже проверял `PySide6`/`psutil` — расширено до списка из
-`requirements.txt`, имена `_module_present`/`_fail_missing_module` сохранены; (4) пути — от
-`__file__` / папки `.exe`, диск не зашит.
+Конфликты: (1) `.gitignore` не выпускает файл из игнорированной папки → `GitHub/*` +
+`!GitHub/icon/` + `GitHub/icon/*` + `!GitHub/icon/icon.ico`; (2) старые тесты ждали 5 вкладок
+и 2027 = None → тесты §20 свои; (3) `log_view` один → журнал остаётся один; (4) компоненты
+без привязки к версии (Vantage, Deadline, Cosmos) — общие для системы, остаются в срезе
+(помечается в сводке).
 
-Варианты иконки: (A) `GitHub\icon\icon.ico` — папка в `.gitignore`, в клоне иконки нет;
-(B) **выбран** `icon.ico` в корне — версионируется, находится первым, PNG не трогаем.
-Варианты лаунчера: (A) PySide6 — сам может отсутствовать; (B) **выбран** отдельный
-`launcher.pyw` на tkinter (stdlib); (C) tkinter внутри `main.pyw` — не работает без PySide6.
-Проверка Python: проба `py -3` → текущий интерпретатор → `python` из PATH, первый ≥ 3.15.
-«Запустить»: сначала `3Ds_Max_Script_Manager.exe` рядом с лаунчером (Python не нужен), иначе
-`main.pyw` через найденный Python 3.15+; UAC лаунчер не просит — `main.pyw`/`.exe` сами
-вызывают `run_as_admin()` (нет двойного запроса прав).
+Варианты: журнал — (A) в каждой вкладке (2 виджета, рассинхрон) / (B) **выбран** один внизу
+в `QSplitter`; срез версии — (A) фильтр источника / (B) **выбран** пост-фильтр «версия +
+общие»; справочник — (A) молча копировать 2024 / (B) **выбран** 2015–2020, 2025–2027 с
+`evidence: "оценка"` и пометкой «онлайн-сверка не выполнялась».
 
 ## 1. Что изменено
 
 | Файл | Что |
 |---|---|
-| `icon.ico` (новый) | PNG→ICO через Pillow (16/32/48/64/128/256; 131 291 Б); исходный PNG в `GitHub\icon\` не удалён |
-| `launcher.pyw` (новый) | tkinter-лаунчер (только stdlib, PySide6 не импортирует): заголовок `f"{APP_TITLE} Launcher"` = «3ds Max Script Manager Launcher»; Python ≥ 3.15 (`probe_python`/`choose_python`/`python_problem`), `requirements.txt` (`parse_requirements`, `spec_satisfied` ≥ > ≤ < == != ~=), `collect`/`missing_requirements`; таблица «Пакет / Требуется / Есть / Состояние» (строка Python + пакеты); кнопки «Проверить снова», «Установить недостающее» (`pip install --user --upgrade --no-input` только недостающих, лог в окно и в `logs\launcher.log`, ошибки pip не роняют), «Запустить» (`launch_plan`/`launch_app`), «О программе»/«Справка» (F1/Esc, из `app_meta.py`); значок `icon.ico` (`iconbitmap`, fallback PNG); CLI `--check`/`--install`/`--version`/`--help`; пути `__file__`/`.exe` |
-| `main.pyw:1–145` | `import re`; `app_meta` поднят выше проверок; блок §18: `MIN_PYTHON`/`LAUNCHER_EXE_NAME`/`REQUIREMENTS_FILE`, `python_version_problem`, `_requirement_entries`, `missing_dependencies`, `missing_dependencies_message`, `_show_fatal` (stderr → QMessageBox → MessageBoxW с `APP_TITLE`), `_fail_missing_dependencies`, `_fail_missing_module` (обёртка), `_module_present`; на модуле — проверка Python → проверка зависимостей → `import psutil`; всё до лока/UAC. Старый `from app_meta import …` (был :66) заменён комментарием |
-| `build_exe.py:21–22,92` | только docstring/комментарий: иконка `icon.ico` в корне (§18), `GitHub\icon\*.ico` — запасное место; логика не менялась |
-| `memory-bank\*` | `project-map.md` (строки `launcher.pyw`, `icon.ico`, лаунчер/сборка, §10 п.8) + `project-map_arch.md` (дословно §10 п.7–8, 3 строки §4, абзац §1); `backlog.md` (B31/B32 закрыты) + `backlog_arch.md` (строки дословно); `changelog.md` (§18) + `changelog_arch.md` (§12 дословно); `requirements-audit.md` §5.18 |
-| `_exchange\report.md` | этот отчёт |
+| `main.pyw:813–845` | `QSplitter` (`main_splitter`): вкладки сверху, общий журнал снизу (stretch 4:1, min 90, без `setMaximumHeight(80)`); футер `self.footer:819` (название/код/версия/автор только из `app_meta.py`); вкладки «📥 Установка» (`:827`) и «🗑 Удаление» (`:909`) — все прежние виджеты сохранены, в «Удалении» таблица 6 колонок, «Обновить»/«Удалить выбранное» и счётчики `installed_summary`; `_stretch_table:219` (Expanding, min 140–200, прокрутка по пикселям) на всех 6 таблицах |
+| `main.pyw:950–1015, 1308–1386` | «Окружение Max»: `env_version`/`env_search`/`env_kind`/`env_sort`, `refresh_max_choice_lists:1308`, `on_env_scan_changed`, `refresh_environment_table` (max_version), `apply_environment_filters:1356` |
+| `main.pyw:1063–1108, 1483–1579, 212–213` | «Проверка работоспособности»: `HEALTH_COLUMNS` 8 колонок («Своё/чужое», «Где искал (путь)»), `health_version`/`health_origin`/`health_kind`/`health_sort`/`health_search`, `apply_health_filters:1489`, `run_health_check` пишет статус в кол. 6; `evidence_note:1617` — вердикт оценки показывает «требования: оценка/документация» |
+| `deployer\environment_scan.py:588–641, 646` | `matches_max_version`, `filter_components`, `sort_components`, `SORT_KEYS`/`SORT_LABELS`, `SYSTEM_VERSION_LABEL`, `scan_environment(max_version=…)` (срез: компоненты версии + общие без привязки) |
+| `deployer\health_check.py:150–160, 324–392` | `origin_label`/`path_label`, `ORIGIN_*`/`ORIGIN_LABELS`/`SOURCES_TEXT`, `SORT_*`, `filter_items`, `sort_items`, `collect_items(origin, kind, query, max_version)`; `format_report` — «(своё/чужое)» и «где искал» |
+| `system_requirements.json` | + 2015–2020, 2025–2027 (`evidence: "оценка"`, свой `source`, `note`), `estimated_note`; 2014/2021–2024 — `документация` как было; `evidence_labels["оценка"]` уточнён |
+| `build_exe.py:21–22, 92–94, 468–497` | иконка только `GitHub\icon\icon.ico` (`ICON_NAME`, `icon_path`, `find_icon`; `icon_search_dirs` удалён, в корне не ищет) |
+| `launcher.pyw:126–128, 584–607` | `ICON_DIR = GitHub\icon`, `window_icon_files` → `GitHub\icon\icon.ico` |
+| `.gitignore:38–42` | `GitHub/*` + `!GitHub/icon/` + `GitHub/icon/*` + `!GitHub/icon/icon.ico`; `GitHub/` целиком больше не глушится; `icon.ico` из корня — удаление в коммите |
+| `main.pyw` справка | переписана: вкладки «Установка»/«Удаление», общий журнал, фильтры/сортировка, своё/чужое, лицензия `3dsmaxbatch` — не ошибка, справочник 2025–2027 — «оценка», футер |
+| память | `project-map.md` (+переносы в `project-map_arch.md`), `backlog.md`, `changelog.md` (+§15/§16 в `changelog_arch.md`), `requirements-audit.md` §5.19 |
 
 ## 2. Почему так
 
-`launcher.pyw` — отдельная программа: если PySide6 нет, приложение не стартует, а лаунчер
-обязан работать и на голом Python, поэтому только stdlib + tkinter (как образцы). Логика
-проверки вынесена в чистые функции (`parse_requirements`, `spec_satisfied`, `collect`,
-`python_problem`, `launch_plan`) — тестируются headless, без окна и без реального pip.
-`icon.ico` в корне — единственное место, которое и версионируется (`.gitignore` прячет
-`GitHub/`), и которое `find_icon` проверяет первым, поэтому одна иконка обслуживает оба
-`.exe` и окно лаунчера. В `main.pyw` проверки стоят до импорта Qt, лока экземпляра и
-`run_as_admin()`: при нехватке зависимостей сообщение показывается без UAC (Qt → MessageBoxW
-→ stderr). Лаунчер прав администратора не просит — `main.pyw`/`.exe` поднимают UAC сами.
-`--dry-run` — без создания `OUT\`/`build\` (фактическая сборка — §19).
+Журнал — **один, внизу окна под `QTabWidget` в `QSplitter`**: он нужен и установке, и удалению,
+и проверкам; один виджет = один поток сообщений (одновременные `log_msg` из вкладок не
+рассинхронятся), не дублируется, границу тянет пользователь. «О программе»/«Справка» в
+каждую вкладку не добавлялись (уже есть в меню «Справка», F1); вместо этого — футер с
+автором (данные только из `app_meta.py`). Фильтр по версии Max — пост-фильтр
+`matches_max_version`: компоненты без привязки к версии (Vantage, Deadline, Cosmos) — общие
+для системы и остаются в срезе любой версии, о чём честно пишет сводка
+«срез: 3ds Max 2024 (+ общие для системы)». Справочник: недостающие годы нельзя выдавать за
+документацию — у 2015–2020 и 2025–2027 `evidence: "оценка"` и свой `source` («онлайн-сверка
+не выполнялась»), вердикт показывает основание. Иконка: `GitHub\icon\icon.ico` — одно место
+для сборщика и лаунчера; чтобы файл попал в git, `GitHub/` заменён на `GitHub/*` с
+исключением. `APP_VERSION` не менялась.
 
 ## 3. Как проверено
 
-* `py -3 -B launcher.pyw --version` → `3ds Max Script Manager 1.0 (3DSM)`; `--check` → таблица
-  `Python >=3.15 3.15.2 есть`, `PySide6 >=6.6 6.12.1 есть`, `psutil >=5.9 7.2.2 есть`,
-  «ИТОГ: всё на месте — можно запускать» (код 0); `--help` — код 0.
-* `test\_check18.py` (удалён после прогона) — **114/114**: ICO-заголовок + размеры (Pillow) + PNG
-  цел; лаунчер импортируется без PySide6/tkinter, метаданные из `app_meta.py`; разбор
-  `requirements.txt` (комментарии, `-r`, `[extra]`, `==`), 14 кейсов спек-операторов; `collect`
-  на подменах и на реальных пакетах; Python 3.14.6/3.15.x, `probe_python` (реальный и
-  несуществующая команда), `detect_pythons`; `pip_command`, `run_pip` без реального pip
-  (пустой список; несуществующий бинарь → `(False, -1)`); `launch_plan`/`app_source_path`;
-  CLI `--check`/`--version`/`--help` + лог во временном `3DSM_DATA_DIR`; `main.pyw`:
-  `python_version_problem((3,10,4))`, `missing_dependencies` с подменой `present` и своим
-  `requirements.txt`, текст сообщения (список, `pip install -r`, `3DSM_Launcher.exe`),
-  `sys.exit(1)`, порядок «проверки до `run_as_admin()`», `APP_VERSION` = 1.0; `build_exe
-  --dry-run` — 2 цели + `--icon "<корень>\icon.ico"` у обеих, `OUT\`/`build\` не созданы.
-* `test\_smoke18.py` (удалён) — **38/38**: окно tkinter (заголовок «3ds Max Script Manager
-  Launcher»), значок `icon.ico`, колонки и 3 строки таблицы, 5 кнопок и их состояния, журнал,
-  «О программе»/«Справка» открываются/закрываются (F1/Esc), сценарии «нет psutil» (кнопка
-  установки включается) и «Python 3.14.6» (красная подпись, кнопки выключены), `run_app` с
-  подменой `launch_app` (успех и ошибка).
-* Регресс (временный скрипт, удалён): главное окно `main.pyw` offscreen — 5 вкладок,
-  «О программе»/«Справка», `APP_VERSION` 1.0 — OK.
-* Уборка: `_check18`, `_smoke18`, `_regress18_tmp`, `test\sdm18_*`, `__pycache__`, временные
-  скрипты памяти удалены.
+* `py -3 -B test\_check20.py` (удалён) — **141/141**: срез/фильтр/сортировка окружения
+  (`scan_environment(max_version=…)`), `origin_label`/`path_label`/фильтры проверки,
+  2015–2020 и 2025–2027 (`evidence=оценка`), `estimate_for_max` 2025–2027/2015/2020 —
+  «потянет», 2013 — «нет данных», иконка `GitHub\icon\icon.ico` в сборщике и лаунчере,
+  `.gitignore`, `build_exe --dry-run` → 2 цели + `--icon "...\GitHub\icon\icon.ico"`,
+  `OUT\`/`build\` не созданы, статичные проверки `main.pyw`, `APP_VERSION = 1.0`.
+* `py -3 -B test\_smoke20.py` (удалён, offscreen) — **72/72**: 6 вкладок, журнал вне вкладок
+  в сплиттере, футер, `Expanding`/min-высоты всех таблиц, 1000×700 и 900×620 (таблицы не
+  схлопнуты), фильтр/поиск/сортировка/срез 2024 окружения (сторожевой сканер), колонки и
+  фильтры проверки, «файлы не найдены» в колонке 6, вердикт 2027 «требования: оценка» и 2024
+  «документация», справка.
+* Чек-лист интерфейса: окна «О программе»/«Справка» собираются, литералов названия/версии/
+  автора в диалогах и футере нет (только `app_meta.py`), версия `1.0` не менялась; скриншоты —
+  §19/Заказчик.
+* Уборка: `test\_check20.py`, `test\_smoke20.py`, `test\_out20*.txt`, `__pycache__` удалены.
 
 ## 4. Ручная проверка
 
-1. `py -3 -B launcher.pyw --check` → таблица и «ИТОГ: всё на месте».
-2. `py -3 launcher.pyw` → окно «3ds Max Script Manager Launcher» с иконкой; «О программе» и
-   «Справка» (F1) открываются/закрываются; «Запустить» — запускает `main.pyw` (UAC спросит
-   само приложение).
-3. `py -3 -B build_exe.py --dry-run --no-pause` → 2 цели и `--icon "<корень>\icon.ico"` у обеих.
-4. `git status --short` — пусто; `OUT\` пуст.
+1. `py -3 main.pyw` → 6 вкладок; «Установка»/«Удаление» разделены; журнал внизу тянется мышью;
+   футер с автором; «Окружение Max» — версия/поиск/тип/сортировка; «Проверка» — «Своё/чужое»,
+   «Где искал», фильтры; «Оценка системы» → 2027 — «требования: оценка».
+2. `py -3 -B build_exe.py --dry-run --no-pause` → `--icon "...\GitHub\icon\icon.ico"` у обеих целей.
+3. `git status --short` — чисто; `git ls-files GitHub` — только `GitHub/icon/icon.ico`.
 
 ## 5. Не делалось / осталось
 
-* Фактическая сборка `.exe` и запуск `3DSM_Launcher.exe` — **§19** (по задаче), `OUT\` пуст.
-* `screenshots\` не наполнялся. PNG без альфа-канала — иконка непрозрачная (как исходник).
-* Маркер/лок единственного экземпляра для лаунчера не делался (задачей не требуется).
-* B28, B30 не трогались; `APP_VERSION` не менялась (меняет только Заказчик).
+* Фактическая сборка `.exe` и запуск — §19 (по задаче); `OUT\` пуст, `screenshots\` пуст.
+* B28/B30 не трогались; `APP_VERSION` = 1.0 (меняет только Заказчик).
+* Онлайн-сверка требований 2015–2020/2025–2027 не выполнялась (autodesk.com 403) — числа
+  помечены «оценка», это ориентир, а не цитата документации; нужна сверка Заказчиком.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: launcher.pyw (новый), icon.ico (новый), main.pyw, build_exe.py (docstring), memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/requirements-audit.md, _exchange/report.md, _exchange/task.md (текст задачи §18 от Заказчика — в коммите)
-VALIDATION: launcher.pyw --version/--check/--help (код 0, таблица Python 3.15.2/PySide6 6.12.1/psutil 7.2.2); test\_check18.py 114/114; test\_smoke18.py 38/38 (окно tkinter, «О программе»/«Справка», сценарии «нет пакета» и «Python 3.14»); регресс main.pyw offscreen — 5 вкладок OK; build_exe.py --dry-run --no-pause → 2 цели (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe) + --icon "<корень>\icon.ico" у обеих; OUT/ и build/ не созданы; icon.ico 131 291 Б (16/32/48/64/128/256), PNG на месте; APP_VERSION = 1.0; память в лимитах (backlog 4.8 КБ, changelog 11.6 КБ, project-map 11.9 КБ); временные файлы удалены
-NEXT_ACTION: §19 — фактическая сборка `py -3 build_exe.py` (проверить запуск обоих .exe и иконку); при желании — скриншоты лаунчера в screenshots\
+CHANGED_FILES: main.pyw, deployer/environment_scan.py, deployer/health_check.py, system_requirements.json, build_exe.py, launcher.pyw, .gitignore, icon.ico (удаление из корня, Заказчик), GitHub/icon/icon.ico (в коммит), memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/backlog.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/requirements-audit.md, _exchange/report.md, _exchange/task.md (текст задачи §20 от Заказчика — в коммите)
+VALIDATION: test/_check20.py 141/141; test/_smoke20.py 72/72 (offscreen); build_exe --dry-run --no-pause → 2 цели + --icon "<корень>\GitHub\icon\icon.ico", OUT/ и build/ не созданы; git ls-files GitHub → только GitHub/icon/icon.ico; APP_VERSION = 1.0; лимиты памяти: backlog 5.5 КБ, changelog 11.4 КБ, project-map 12.2 КБ; тесты и __pycache__ удалены
+NEXT_ACTION: §19 — фактическая сборка `py -3 build_exe.py` (проверить оба .exe и иконку из GitHub\icon\icon.ico) и скриншоты новых вкладок в screenshots\.
 ---END---
-

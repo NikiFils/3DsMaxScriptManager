@@ -35,7 +35,11 @@ __pycache__/
 # Локальные папки проекта (не версионируются)
 old/
 test/
-GitHub/
+# §20: GitHub/ в игноре, но иконка — в git (единственное место иконки)
+GitHub/*
+!GitHub/icon/
+GitHub/icon/*
+!GitHub/icon/icon.ico
 стартовый пакет на изучение/
 
 # IDE и байт-код Python

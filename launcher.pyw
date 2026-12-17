@@ -123,9 +123,9 @@ LAUNCHER_TITLE = f"{APP_TITLE} Launcher"
 APP_SCRIPT_NAME = "main.pyw"                  # точка входа проекта (корень)
 APP_EXE_NAME = "3Ds_Max_Script_Manager.exe"   # собранная программа (OUT\\ рядом с лаунчером)
 REQUIREMENTS_NAME = "requirements.txt"        # список зависимостей проекта
-ICON_NAME = "icon.ico"                        # иконка окна (§18: PNG→ICO, корень проекта)
-ICON_PNG_DIR = Path("GitHub") / "icon"        # исходный PNG (не удаляется)
-ICON_PNG_NAME = "Иконка менеджера скриптов 3ds Max.png"
+ICON_DIR = Path("GitHub") / "icon"            # §20 A06: иконка только в GitHub\icon\
+ICON_NAME = "icon.ico"                        # иконка окна (PNG→ICO, §18)
+ICON_PNG_NAME = "Иконка менеджера скриптов 3ds Max.png"   # исходный PNG (не удаляется)
 MIN_PYTHON = (3, 15)                          # §18: программа работает на Python 3.15+
 MIN_PYTHON_TEXT = "3.15"
 DATA_DIR_ENV = "3DSM_DATA_DIR"                # как у программы (deployer\\log_manager.py)
@@ -582,23 +582,26 @@ def launch_app(python_info: Optional[PythonInfo] = None) -> Tuple[bool, str]:
 
 # -------------------------------------------------------- значок окна ----
 def window_icon_files() -> Tuple[Optional[Path], Optional[Path]]:
-    """(icon.ico, исходный PNG) — что есть рядом (папка лаунчера → родитель)."""
+    """(`GitHub\\icon\\icon.ico`, исходный PNG) — что есть рядом (папка лаунчера → родитель).
+
+    §20 A06: иконка берётся только из `GitHub\\icon\\` (в корне `icon.ico` нет).
+    """
     ico: Optional[Path] = None
     png: Optional[Path] = None
     for directory in search_dirs():
         if ico is None:
-            candidate = directory / ICON_NAME
+            candidate = directory / ICON_DIR / ICON_NAME
             if candidate.is_file():
                 ico = candidate
         if png is None:
-            candidate = directory / ICON_PNG_DIR / ICON_PNG_NAME
+            candidate = directory / ICON_DIR / ICON_PNG_NAME
             if candidate.is_file():
                 png = candidate
     return ico, png
 
 
 def apply_window_icon(root) -> Optional[str]:
-    """Значок окна: `icon.ico` (tkinter читает .ico сам, Pillow не нужен), иначе PNG.
+    """Значок окна: `GitHub\\icon\\icon.ico` (tkinter читает .ico сам, Pillow не нужен), иначе PNG.
 
     Ошибка значка не должна мешать работе — возвращается путь или None.
     """

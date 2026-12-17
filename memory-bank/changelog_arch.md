@@ -497,3 +497,60 @@
   (дословно в `backlog_arch.md`); `changelog_arch.md` — +§10 (дословно, лимит 12 КБ);
   `project-map.md` — `scene_analysis.py`, `health_check.py`, вкладки. Git: коммит §12;
   `old\`, `test\` в коммит не попали; `git status` чистый.
+
+## 17.12.2026 — §15: аудит стартового пакета (exe / GitHub / лаунчер) + план §16–§19
+
+* **Аудит `стартовый пакет на изучение\` (48 файлов, 373 235 Б) — только чтение, ничего не
+  запускалось, `.env`/токены не выводились.** `_exe\` — универсальный `build_exe.py`
+  (972 стр., `MIN_PYTHON=(3,10)`, автопоиск `*.pyw`/`*.py`, лончер по `launcher` в имени,
+  hidden-import из AST + `COMMON_HIDDEN_IMPORTS`, правило `flet_web`, иконка из корня или
+  `_github-kit\icon\`, лог `OUT\build.log`, повтор при `0xC0000142`, pip внутри нет,
+  **ключа `--add-data` нет**); `_github-kit\` — `github_config.py` (токен из
+  `GITHUB_TOKEN`/`.env` → `GH_TOKEN`, `masked()`, `run_gh()`, `check_auth()`),
+  `screenshot.py`, `screenshot_window.py` (PrintWindow, `uppercut-windows-window-capture`),
+  `icon\`, `templates\` (`python-ci.yml` и др.); `_Starter-kit\` — `templates\*` совпали с
+  нашими по SHA-256, `workflow.md` в проекте новее; `wrk\` — не копируется; `примеры из
+  других программ\` — лаунчеры ArtFlow (923 стр.) и PixForge (958 стр.): tkinter, список
+  `REQUIRED_PACKAGES` из кода через `ast`, `pip install --user --upgrade`, лог, skip-файл,
+  CLI `--check`/`--install`, сборщик PixForge (586 стр.), `ArtFlow_launcher.spec`.
+* **Факты (17.12.2026):** Python 3.15.2; `pyinstaller` **6.22.3** установлен в 3.15.2;
+  `gh` **2.105.0**, `gh auth status` → NikiFils (keyring), active; `run_gh()` пока
+  откажет: в `_github-kit\.env` только `REMOTE_PC_MCP_TOKEN`, `GITHUB_TOKEN` не задан;
+  `git remote` нет, ветка `master`; Pillow и `uppercut` установлены.
+* **Выбранные варианты:** сборка — кит `_exe\` (копировать целиком, `py -3
+  _exe\build_exe.py`); выкладка — кит `_github-kit\` + `gh release create` (`.exe` никогда
+  не в git); лаунчер — отдельный `3DSM_launcher.pyw` на tkinter. Риски для §16: нет
+  `--add-data` (наш `system_requirements.json`), имя `.exe` из имени папки, иконки нет,
+  CI ищет только `test_*.py`.
+* Создан `memory-bank\starter-kit-audit.md`; `requirements-audit.md` §5.16 (план §16–§19);
+  `backlog.md` — B29–B32; `project-map.md` — `стартовый пакет на изучение\`,
+  `starter-kit-audit.md`, строка сборки; `.gitignore` — `стартовый пакет на изучение/`.
+  Архивы: `changelog_arch.md` +§13, `project-map_arch.md` — 12 строк §4 (лимиты 12 КБ
+  соблюдены). Коммит §15; пакет в git не попал.
+
+## 17.12.2026 — §16: уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)
+
+* **Уборка корня:** `__pycache__\` удалён; `.gitignore` (`__pycache__/`, `*.pyc` уже были) +
+  `*.spec`; `стартовый пакет на изучение\` не трогался.
+* **Пакет `deployer\` (логика не менялась):** `git mv` 13 модулей — `installers`,
+  `registry_store`, `inventory`, `compat`, `environment_scan`, `health_check`, `log_manager`,
+  `max_detect`, `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`,
+  `system_estimate` + новый `__init__.py`; внутри относительные импорты (`from . import ...`,
+  `from .installers import Target`), `app_meta` — по-прежнему из корня. `system_estimate`:
+  `REQUIREMENTS_FILE` = `<корень>\system_requirements.json` (`_requirements_dir()`: в `.exe` —
+  `sys._MEIPASS`). `main.pyw` — `from deployer import ...`; `app_meta` в корне.
+* **Сборщик:** `build_exe.py` (корень; адаптация кита `_exe\build_exe.py`): `main.pyw` →
+  `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6`, `psutil`,
+  `--add-data "<корень>\system_requirements.json;."`), `launcher.pyw` →
+  `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»), иконка из
+  `GitHub\icon\*.ico` (сейчас только PNG — без иконки), `--dry-run`, лог `OUT\build.log`,
+  повтор при `0xC0000142`, pip не вызывает, пути — `__file__`/`pathlib`. `build.bat` —
+  двойной клик → `py -3 build_exe.py` (ASCII-only). Сборка `.exe` не выполнялась, `OUT\` пуст (§19).
+* **Проверено:** headless-импорт 13 модулей `deployer.*` (Qt не импортирован), справочник
+  найден, оценка 2024 — «потянет»; `build_exe.py --dry-run --no-pause` — одна цель + пропуск
+  лончера; адаптированные копии прежних тестов (`test\`, удалены): `_check12` 123/123,
+  `_check13` 145/145, `_smoke12` 53/54 (S1 «вкладок 4» — известный), `_smoke13` 48/48.
+* Память: `project-map.md` (+архив), `backlog.md` (B29 — частично; история §8–§15 в
+  `backlog_arch.md`), `requirements-audit.md` §5.17, `changelog.md`. Коммит §16; `old\`, `test\`
+  не в коммите.
+

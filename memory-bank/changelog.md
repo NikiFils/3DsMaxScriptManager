@@ -15,6 +15,51 @@
 
 ## Записи
 
+## 17.12.2026 — §25: `.py` в 3ds Max (обёртка `python.ExecuteFile`, B27), подтверждение плагинов, сверка справочника
+
+* **B27 (§25 B):** `.py` теперь не просто копируется в `scripts`: при установке создаётся
+  `.mcr`-обёртка в `usermacros` — `macroScript <имя>_py … python.ExecuteFile "<абсолютный путь>"`
+  (`deployer\installers.py`: `_py_macro_name`, `_write_py_macro_wrapper`, `PyInstallerFile.
+  install/uninstall`, `verify_install` требует обёртку); `Report.dest` = `[.py, .mcr]`, реестр
+  `type=script`; суффикс `_py` — не занять `.mcr` одноимённого `.ms`; `fileIn` для `.py`
+  не используется (B24). Аудит и 5 вариантов — `requirements-audit.md` §5.25. **Живьём не
+  проверено** (нет лицензии) — долг B33.
+* **Плагины §23 (§25 A):** `.dlo/.dlr/.dle/.dla/.gup` — уже `DluInstaller` (§23, B28);
+  код не менялся, повторно подтверждено тестами (plugins / ApplicationPlugins / реестр /
+  verify / uninstall). `main.pyw` — справка «Куда устанавливается», `README.md` — «Установка».
+* **Сверка (§25 C):** autodesk.com / help.autodesk.com — HTTP 403, web.archive.org — HTTP 429,
+  DuckDuckGo — капча, Bing — пусто → числа не менялись, «оценка» оставлена;
+  `system_requirements.json` — пометка §25 в `checked_note`.
+* **Проверено:** `test\_check25.py` — **81/81**; временные файлы и тест удалены.
+* **Память:** `project-map.md`, `backlog.md` (B27 → `backlog_arch.md`, новый B33),
+  `requirements-audit.md` §5.25.
+
+## 17.12.2026 — §24: кнопки «О программе»/«Справка», две вкладки, лаунчер, `_screenshots\` → `tools\`
+
+* **§24 A01/A02 (`main.pyw`):** две отдельные кнопки «О программе» и «Справка» в углу
+  полосы вкладок сверху справа (`setCornerWidget`, `INFO_BUTTON_STYLE` — рамка, фон,
+  `:hover`, курсор-рука); `InfoDialog` — одно окно с `QTabWidget` и вкладками
+  «О программе» и «Справка» (`INFO_TAB_ABOUT`/`INFO_TAB_HELP`), заголовок — по активной
+  вкладке; кнопки и меню «Справка» открывают нужную вкладку; футер и 6 вкладок как были.
+* **§24 B01–B03 (`launcher.pyw`):** «О программе»/«Справка» — в шапке справа; заголовок
+  «3ds Max Script Manager Launcher» без версии (версия — в «О программе»); кнопка
+  «Запустить 3ds Max Script Manager» + подсказка `run_hint`, `disabled`, пока нет
+  Python 3.15+ или пакетов (`run_ready`, `set_run_hint`, `set_busy`).
+* **§24 C01:** `_screenshots\` → `tools\` (`tools\tools\*.py`); `project_root` в
+  `screenshot_window.py`/`screenshot.py` понимает набор `tools`; ссылки обновлены —
+  `README.md`, `.clinerules\screenshots.md`, `tools\README.md`, `tools\.clinerules\`,
+  `tools\templates\task_screenshots.md`.
+* **§24 D/E:** скриншоты не переснимались (`screenshots\` — 7 PNG на месте);
+  `_Project-kit\wrk\CHANGELOG.md` — запись 17.12.2026 (латиница `A01`, `_github-kit`
+  как есть, механизм — в `tools\`).
+* **Проверено:** `test\_check24.py` — **55/55** (offscreen Qt: кнопки в углу/стиль/вкладки/
+  заголовки/клики и меню; tkinter: заголовок, кнопки наверху справа, `disabled`/`normal`
+  и подсказка; `project_root` для 3 раскладок; состав `tools\` и `screenshots\`);
+  `tools\tools\* --help` — код 0; `build_exe.py --dry-run` — 2 цели; временные снимки в
+  `%TEMP%` просмотрены и удалены, тесты удалены.
+* **Память:** `project-map.md` (+`project-map_arch.md` — §1 дословно), `backlog.md`,
+  `changelog.md` (+`changelog_arch.md` — §20 дословно).
+
 ## 17.12.2026 — §23: плагины `.dlo/.dlr/.dle/.dla/.gup` (B28 закрыта), скриншоты окон, онлайн-сверка справочника
 
 * **B28 (§23 A01):** `deployer\installers.py` — `DluInstaller.EXTENSIONS` = `.dlu/.dlt/.flt` +
@@ -41,47 +86,6 @@
   (B28 → `backlog_arch.md`), `changelog.md` (+`changelog_arch.md` — §19+§17 дословно),
   `requirements-audit.md` §5.23. Коммит §23; `old\`, `test\` не в коммите.
 
-## 17.12.2026 — §20: UI-порядок — вкладки «Установка»/«Удаление», растяжение/скролл, фильтры/сортировка, футер, справочник 2025–2027, иконка `GitHub\icon\icon.ico`
-
-* **Вкладки (§20 A01):** «📦 Скрипты» разделена на «📥 Установка» (drop, очередь, версия Max,
-  «Блок если Max запущен», «Установить», «Обновить список версий», «Открыть папку скриптов»,
-  «Подготовить перетаскивание в Max», «Проверять совместимость», прогресс, «Отчёт установки»,
-  «Очистить отчёт») и «🗑 Удаление» (таблица «Установленные скрипты» 6 колонок, «Обновить»
-  со сканом стандартных папок, «Удалить выбранное», счётчики `installed_summary`).
-  Журнал — один общий, внизу окна под вкладками в `QSplitter` (`main_splitter`, 4:1): виден
-  на всех вкладках, не дублируется, тянется мышью. Футер `self.footer` — название, код,
-  версия и автор только из `app_meta.py`; «О программе»/«Справка» — в меню «Справка».
-* **Растяжение (§20 A02):** `_stretch_table` — `Expanding` по обеим осям, min высоты
-  140–200 px, прокрутка по пикселям, строки 24 px; очередь — `Expanding`; `log_view` без
-  `setMaximumHeight(80)` (min 90); таблицы в layout со stretch; `scene_estimate_view` min 80.
-  Offscreen: 1000×700 и 900×620 — таблицы и журнал не схлопываются.
-* **Окружение Max (§20 A03):** `environment_scan`: `matches_max_version` (компоненты версии +
-  общие без привязки), `filter_components` (поиск/тип/версия), `sort_components` (тип/вендор/
-  имя/версия), `SORT_KEYS`/`SORT_LABELS`, `SYSTEM_VERSION_LABEL`,
-  `scan_environment(max_version=…)`; вкладка: «🎯 Версия Max для скана» («Вся система»/
-  установленные), поиск, тип, сортировка, сводка «показано N из M» / «срез: 3ds Max 2024
-  (+ общие для системы)».
-* **Проверка (§20 A04):** `health_check`: `CheckItem.origin_label`/`path_label`, `ORIGIN_*`,
-  `ORIGIN_LABELS`, `SOURCES_TEXT`, `SORT_KEYS`/`SORT_LABELS`, `filter_items`, `sort_items`,
-  `collect_items(…, origin, kind, query, max_version)`; таблица 8 колонок (`HEALTH_COLUMNS`:
-  флажок, имя, тип, версия Max, «Своё/чужое», «Где искал (путь)», статус, примечание);
-  фильтры «Показать» (все/своё/чужое), «Тип», поиск, сортировка; «🎯 Версия Max (лог)»
-  (как при установке / все версии / конкретная) → `build_context(version=…)`; статус —
-  колонка 6, примечание — 7.
-* **Справочник (§20 A05):** `system_requirements.json` + 2015–2020, 2025–2027
-  (`evidence: "оценка"`, свой `source`, `estimated_note`); 2014/2021–2024 — «документация»
-  как было; вердикт показывает основание: «… (оценка, не гарантия; требования: оценка)».
-* **Иконка (§20 A06):** `GitHub\icon\icon.ico` — единственное место; `build_exe.py`
-  (`ICON_NAME`, `icon_path`, `find_icon` без поиска в корне, `icon_search_dirs` удалён),
-  `launcher.pyw` (`ICON_DIR = GitHub\icon`, `iconbitmap` оттуда); `.gitignore`: `GitHub/*` +
-  `!GitHub/icon/` + `GitHub/icon/*` + `!GitHub/icon/icon.ico`; `icon.ico` из корня удалён
-  (Заказчик; удаление зафиксировано коммитом §20).
-* **Проверено:** `test\_check20.py` — **141/141**; `test\_smoke20.py` — **72/72**;
-  `build_exe.py --dry-run --no-pause` — 2 цели + `--icon "<корень>\GitHub\icon\icon.ico"`,
-  `OUT\`/`build\` не созданы. Тесты удалены.
-* **Память:** `project-map.md`, `backlog.md`, `changelog.md` (+`changelog_arch.md` — §15
-  и §16 дословно), `requirements-audit.md` §5.19. Коммит §20; `old\`, `test\` не в коммите.
-
 > В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §19+§17: сборка `.exe` в `OUT\`
 > и выкладка на GitHub — релиз `v1.0` (B29, B30 закрыты)» (§23 — лимит 12 КБ);
 > В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §18: лаунчер `launcher.pyw`
@@ -102,3 +106,4 @@
 > второй экземпляр, логи без усечения + ротация, B25, B26» (§11 — лимит 12 КБ);
 > «17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)» (§12 — лимит 12 КБ);
 > «17.12.2026 — §13: оценка системы под 3ds Max и под сцену (B20 закрыта)» (§15 — лимит 12 КБ).
+> В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §20: UI-порядок — вкладки `Установка`/`Удаление`, растяжение/скролл, фильтры/сортировка, футер, справочник 2025–2027, иконка `GitHub\icon\icon.ico`» (§24 — лимит 12 КБ).

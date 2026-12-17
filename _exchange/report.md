@@ -1,112 +1,111 @@
-# Отчёт §23 — B28 (`.dlo/.dlr/.dle/.dla/.gup`), скриншоты окон, онлайн-сверка справочника
+# Отчёт §25 — `.py` в 3ds Max (обёртка `python.ExecuteFile`), плагины §23, сверка справочника
 
-> **Scope Warning:** > 5 файлов: код (`deployer\installers.py`, `deployer\compat.py`,
-> `deployer\inventory.py`, `main.pyw`, `README.md`), справочник (`system_requirements.json`),
-> набор скриншотов (`_screenshots\`, `.clinerules\screenshots.md`), 7 снимков (`screenshots\`),
-> память (`memory-bank\*`), `_exchange\report.md`. `APP_VERSION` = 1.0 не менялся; `old\`, `test\`
-> (данные), `OUT\`, `GitHub\` не трогались.
+> **Scope Warning:** > 5 файлов: `deployer\installers.py`, `main.pyw`, `README.md`,
+> `system_requirements.json`, память (`requirements-audit.md`, `backlog*.md`, `changelog.md`,
+> `project-map*.md`), `_exchange\report.md`; тест `test\_check25.py` создан, прогнан и удалён.
+> Дополнительно: в git **не был закоммичен §24** (правки §24 висели в рабочем дереве) — они вошли
+> в тот же коммит. Скриншоты не переснимались, `.exe` не пересобирался, `APP_VERSION` 1.0 не
+> менялся; `old\`, `test\` (данные), `OUT\`, `GitHub\`, `стартовый пакет на изучение\` не трогались.
 
 ## 0. Pre-flight
 
-Трассировка (до правок): `deployer\installers.py:10–12` (докстринг `DluInstaller`), `:511–535`
-(`EXTENSIONS = (".dlu", ".dlt", ".flt")`, `can_handle` 0.8 + 0.1 `MZ` + 0.1 манифест, `install` →
-`_install_package`/`_install_plugin`), `:589–591` (`uninstall`), `:794–795` (`DLU`), `:858–868`
-(`_uninstall_handler_for`), `:884–936` (`verify_install`); `deployer\compat.py:16,33–34`
-(`PLUGIN_EXTS`); `deployer\inventory.py:55–56` (`FIND_NAME_EXTS`); `main.pyw:232–233`
-(`QUEUE_EXTENSIONS`), `:681–687` (справка), `:829,1237–1253` (надпись/диалог/drop); `README.md:16`;
-`system_requirements.json:7` (`checked_note`); `main.pyw:246` (`run_as_admin()` на импорте),
-`:782–788` (скан реальных папок при старте).
+Трассировка (до правок): `deployer\installers.py:807` (`HANDLERS`), `:529–530` `DluInstaller.
+EXTENSIONS` (8 расширений — **уже §23, B28**), `:546–600` `DluInstaller.install/uninstall`,
+`:349–385` `PyInstallerFile`, `:264–281` `_write_macro_wrapper` (`.ms` → `fileIn (getDir #scripts
+…)`), `:924–927` `verify_install` (`.mcr`-обёртка `.ms`), `:857–877` `_uninstall_handler_for`;
+`main.pyw:243–244` `QUEUE_EXTENSIONS` (15, `.dlo/.dlr/.dle/.dla/.gup` есть), `:693` справка «Куда
+устанавливается»; `README.md:16`; `system_requirements.json:7` `checked_note`;
+`deployer\max_detect.py:522–536` (`scripts` = `<root>\scripts`, `usermacros` — пользователя);
+`test\_check13.py:52` (стиль тестов: `mkdtemp` в `test\`).
 
-Конфликты и решения: 1) сейчас новые расширения получают 0.0 → `UnknownInstaller` → добавить их
-в `DluInstaller.EXTENSIONS` (ровно семантика «манифест → `ApplicationPlugins`, иначе `plugins`»);
-2) без `QUEUE_EXTENSIONS` окно отбросит файлы ещё до обработчика → дополнить; 3) `compat.PLUGIN_EXTS`
-(+5) — иначе нет предупреждения «плагин без манифеста»; 4) `inventory.FIND_NAME_EXTS` (+
-`.dlu/.flt/.dlo/.dle/.dla`) — поиск одноимённых при удалении «чужого»; 5) скриншоты: UAC и скан
-реальных папок → временный драйвер в `test\` (удалён): `IsUserAnAdmin` → 1, `3DSM_DATA_DIR` —
-временная папка, `detect_versions`/`scan_environment`/`collect_system`/`scan_installed` —
-вымышленные данные (`C:\TestMax\...`), съёмка `PrintWindow` из набора; 6) онлайн-сверка:
-autodesk.com/help.autodesk.com — 403, web.archive.org — 429 → числа не менять, «оценка» оставить.
-Варианты: (A) **выбран** `DluInstaller` / (B) новый класс; скриншоты — (A) **выбран** набор из
-`стартовый пакет` + драйвер / (B) снимок экрана целиком.
+Конфликты/решения: 1) задача §25 (A) исходит из «`.dlo/…` → `UnknownInstaller`», но §23 (B28) их
+уже добавил — код **не менялся**, только подтверждён тестами; 2) `.py`-обёртка не может называться
+`<имя>.mcr` — заняла бы `.mcr` одноимённого `.ms` → суффикс `_py`; 3) имя файла с пробелом/цифрой/
+кириллицей ломает идентификатор MAXScript → `_py_macro_name` (латиница/цифры/`_`, crc32, `py_`);
+4) `getDir #scripts` в `.ms`-обёртке может не совпасть с `target.scripts` (`<root>\scripts`) — для
+`.py` взят **абсолютный путь** установленного файла; 5) без лицензии живьём не проверить.
+Варианты: (A) `.mcr` + `python.ExecuteFile` — **выбран**; (B) `.ms`-лаунчер в `scripts`;
+(C) Startup-лаунчер; (D) оставить только копирование; (E) регистрация через `pymxs`.
 
 ## 1. Что изменено
 
-* `deployer\installers.py:14–16` — докстринг §23; `:469` комментарий; `:516–530` —
-  `DluInstaller.EXTENSIONS = (".dlu", ".dlt", ".flt", ".dlo", ".dlr", ".dle", ".dla", ".gup")` +
-  докстринг (`.gup` — GUP-плагины, `.dlo/.dlr/.dle/.dla` — плагины Max); `:803`, `:875` — коммент.
-* `deployer\compat.py:16,33–34` — `PLUGIN_EXTS` + `.dlo/.dlr/.dle/.dla/.gup`.
-* `deployer\inventory.py:54–56` — `FIND_NAME_EXTS` + `.dlu/.flt/.dlo/.dle/.dla`.
-* `main.pyw:231–233` — `QUEUE_EXTENSIONS` + 5 расширений; `:685–687` — справка «Куда ставится».
-* `README.md:16` — список расширений; `:27–38` — раздел «Скриншоты»; `:94–95` — структура.
-* `system_requirements.json:7` — в `checked_note` дописана попытка §23 (403/429, «недоступна»).
-* `_screenshots\` (7 файлов: README, requirements.txt, `.clinerules\screenshots.md`, `tools\*.py`,
-  `templates\task_screenshots.md`) — копия набора из `стартовый пакет`; `.clinerules\screenshots.md`.
-* `screenshots\01_main_window.png` … `07_launcher.png` — 7 снимков (вымышленные данные).
-* `memory-bank\project-map.md` (+`project-map_arch.md` — §5–9, §2, §10 дословно), `backlog.md`
-  (+`backlog_arch.md` — строка B28), `changelog.md` (+`changelog_arch.md` — §19+§17 дословно),
-  `requirements-audit.md` §5.23.
+* `deployer\installers.py:26–38` — `import re, zlib`; `:18–22` — докстринг §25 (B27).
+* `:292–343` — `PY_MACRO_SUFFIX`, `_py_macro_name`, `_write_py_macro_wrapper` (`.mcr`:
+  `macroScript <имя>_py`, `category:"AutoDeploy"`, `try ( python.ExecuteFile "<путь>" ) catch
+  ( messageBox … )`).
+* `:411–486` — `PyInstallerFile`: `.py` → `scripts` + `.mcr` в `usermacros` при `target.usermacros`
+  (`Report.dest = [.py, .mcr]`, реестр `type=script`, `paths` — оба); `uninstall` удаляет `.py` и
+  обёртку (в т. ч. по старой записи, где в реестре только `.py`), `.mcr` от `.ms` не трогает.
+* `:1030–1033` — `verify_install`: для `PyInstallerFile` требует `.mcr` (если есть `usermacros`).
+* `main.pyw:693–696` — справка «Куда устанавливается» (`.ms/.mse` — `.mcr`-обёртка; `.py` — макрос
+  `<имя>_py` → `python.ExecuteFile`); `README.md:16` — строка «Установка».
+* `system_requirements.json:7` — в `checked_note` попытка §25 (403/429/капча) — числа не менялись.
+* Память: `requirements-audit.md` (§5.25: аудит, варианты, что не проверено), `backlog.md` (B27
+  закрыта, новый B33), `backlog_arch.md` (B27 дословно), `backlog_frozen.md` (B27 убран),
+  `changelog.md` (§25), `project-map.md` (§1/§2/§4/§10; п. 3–12 → `project-map_arch.md`).
 
 ## 2. Почему так
 
-* **B28 — в `DluInstaller`, без нового класса:** он уже делает ровно «манифест → пакет в
-  `ApplicationPlugins`, иначе `plugins`»; `_uninstall_handler_for` и `verify_install` работают по
-  `EXTENSIONS`/`registry_type`, поэтому новые расширения подхватываются без правок логики.
-  Существующие типы (`.ms/.py/.mcr/.mzp/.dll/.dlu/.dlt/.flt`) не менялись — регресс в тесте.
-* **`QUEUE_EXTENSIONS` важен не меньше обработчика:** окно (drop, диалог, надпись) режет файлы по
-  нему — без правки новые плагины не попали бы в очередь.
-* **Скриншоты — механизм из `стартовый пакет`:** окно рисует сам Windows (`PrintWindow`), поэтому
-  в кадре нет обоев, панели задач и чужих окон; окно не выводится на передний план. Единственная
-  зависимость — Pillow (уже есть). `_screenshots\` — копия набора: корень проекта = родитель
-  папки на `_`, абсолютных путей нет.
-* **Без палева:** `C:\TestMax\...` вместо реальных путей, реестр/логи — во временной папке,
-  лаунчер — из копии в `C:\TestMax\Launcher` с `LOCALAPPDATA=C:\TestMax\AppData\Local` (сам он
-  печатает путь к `requirements.txt` и логу — в проекте это палево); `APPDATA` не подменялся
-  (иначе Pillow из user site-packages «пропадает»). Все 7 снимков просмотрены глазами.
-* **Сверка не выдумана:** autodesk.com / help.autodesk.com — 403, web.archive.org — 429; API
-  доступности отвечает (снимки 2016/2018/2019/2020 есть), но страницы не отдаются → числа не
-  менялись, «оценка» осталась, в `checked_note` — пометка «онлайн-сверка недоступна».
+* **Аудит `.py`.** У Max свой Python-хост; `fileIn` читает файл как MAXScript (B24), поэтому `.py`
+  из `scripts` сам не запускается. Штатный вход из MAXScript — `python.ExecuteFile "<путь>"`
+  (`python.Execute` — строка кода); `pymxs`/`maxplus` — обратное направление, запуск файла не
+  решает; Startup Max исполняет только `.ms`. Онлайн-документация недоступна (help.autodesk.com
+  403) → опора на известный интерфейс MAXScript, **живьём не проверено** (нет лицензии).
+* **Выбран (A) `.mcr` + `python.ExecuteFile`** — как у `.ms`: макрос категории AutoDeploy виден в
+  Customize, сам `.py` остаётся копией в `scripts`, ошибка запуска — `try/catch` с сообщением,
+  поведение остальных типов не меняется. (B) `.ms`-лаунчер — работает через Run Script, но без
+  макроса; (C) Startup — автозапуск, его не просили; (D) без изменений — неудобно; (E) `pymxs` —
+  всё равно нужен `.ms`-старт. B–E задокументированы, не реализованы.
+* **Суффикс `_py` и `_py_macro_name`** — не затирать `.mcr` одноимённого `.ms` и дать годный
+  идентификатор MAXScript; crc32 стабилен → `uninstall` и `verify_install` находят ту же обёртку.
+* **Абсолютный путь** — не зависит от того, что вернёт `getDir #scripts` (для `.ms` это отдельный
+  вопрос, занесён в B33, существующее поведение не менялось).
+* **Сверка справочника** — autodesk.com/help.autodesk.com 403, web.archive.org 429, DuckDuckGo —
+  капча, Bing — пусто/не по теме → числа не менялись, «оценка» осталась, попытка отмечена в JSON.
+* **Лимиты памяти:** `project-map.md` перерос 12 КБ → п. 3–12 §10 дословно в `project-map_arch.md`.
 
 ## 3. Как проверено
 
-* `test\_check23.py` (headless, временный — удалён): **128/128** — 5 расширений × (`can_handle`
-  0.9 с `MZ`, `install` → `plugins`, `install` пакета → `ApplicationPlugins`, `verify_install`,
-  `uninstall`, повторный `uninstall`); реестр `plugin`/`package`; регресс `.ms` (+`.mcr`), `.py`,
-  `.mcr`, `.dll`, `.dlu/.dlt/.flt`, `.mzp`, неизвестного; `QUEUE_EXTENSIONS` и справка — по
-  `main.pyw`; `_uninstall_handler_for`; пакет без манифеста → проблема.
-* `test\_shots23.py` (временный — удалён): 6 снимков через `PrintWindow` (окна 1102×932, диалоги
-  642×552); лаунчер — `make_screens.py` (`07_launcher.png`).
-* Кадры просмотрены: `01_main_window.png` (очередь `C:\TestMax\SourceFiles\...`, дроп-надпись уже
-  с `.dlo/.dlr/.dle/.dla/.gup`, Max 2024 ENU), `02_installed.png` (3 записи реестра,
-  `C:\TestMax\...`), `03_environment.png` (6 вымышленных компонентов), `04_estimate.png`
-  (Windows 11 / Test CPU / Тестовая видеокарта, 2024 — «потянет», «требования: документация»),
-  `05_about.png`, `06_help.png` (справка с новыми расширениями), `07_launcher.png`
-  (`C:\TestMax\Launcher\requirements.txt`, `C:\TestMax\AppData\Local\...`). Реальных путей
-  (`C:\Users`, `D:\Vibe Coding`), имён пользователя, рабочего стола в кадрах нет.
-* Уборка: `test\_check23.py`, `test\_shots23.py`, `test\sdm23_*`, `_tmp_*.txt`, `C:\TestMax` удалены;
-  `__pycache__` не создавался (`-B`); процессы лаунчера/драйвера закрыты.
-* Память: `project-map.md` 12 138 Б (≤ 12 КБ), `changelog.md` 10 733 Б, `backlog.md` 5 157 Б.
+* `test\_check25.py` (headless, удалён): **81/81**. Плагины: 5 расширений × (`can_handle ≥ 0.8`,
+  выбор `DluInstaller` не `Unknown`, `install` → `plugins`, реестр `plugin`/путь, `verify_install`,
+  `uninstall`), пакет `.gup` с `PackageContents.xml` → `ApplicationPlugins\TestBundle` (реестр
+  `package`, пропажа манифеста ловится, `uninstall` папки), регресс `.ms/.mse/.mcr/.mzp/.dll/.dlm/
+  .dlu/.dlt/.flt/.txt/.zip`. `.py`: `can_handle 0.9`, `_py_macro_name` (простое/пробел/цифры/
+  кириллица — годный и стабильный), установка → `scripts\tool.py` + `usermacros\tool_py.mcr`
+  (содержимое: `macroScript tool_py`, `AutoDeploy`, `python.ExecuteFile "<абсолютный путь>"`,
+  `try/catch/messageBox`, нет `fileIn`), `verify_install` (и пропажа `.mcr`), реестр +
+  `uninstall_record`, старая запись без `.mcr`, цель без `usermacros`, `My Tool.py`, `.ms` и `.py`
+  рядом (два разных `.mcr`, удаление `.py` не трогает `.ms`, `.ms`-обёртка по-прежнему
+  `fileIn (getDir #scripts …)`). Справочник: 2015–2020/2025–2027 — «оценка», числа не менялись,
+  `checked_note` с §23/§25 и «не выполнена». `main.pyw` — AST: `QUEUE_EXTENSIONS` 15, справка про
+  `python.ExecuteFile`; `APP_VERSION = "1.0"`; `PySide6` не импортирован.
+* Обёртка просмотрена глазами (вывод в `test\` → прочитан → удалён): синтаксис MAXScript валиден
+  по структуре, путь с двойными `\\`.
+* Уборка: `test\_check25.py`, `test\_out25.txt`, `test\sdm25_*` удалены; `__pycache__` не создавался
+  (`-B`); `APP_VERSION` не менялся. Память: backlog 6 637 Б, changelog 10 858 Б, project-map 11 952 Б.
 
 ## 4. Ручная проверка
 
-1. `py -3 -c "from deployer import installers; print(installers.DLU.EXTENSIONS)"` → 8 расширений.
-2. Открыть `screenshots\01_main_window.png` … `07_launcher.png` — нет реальных путей/имён.
-3. `py -3 main.pyw` → перетащить `.gup`/`.dlo` — в очереди; установка → `plugins` (или пакет с
-   `PackageContents.xml` → `ApplicationPlugins`).
+1. Открыть 3ds Max 2022/2024 (с лицензией), установить любой `.py` через программу → в
+   `…\ENU\usermacros` появился `<имя>_py.mcr`, в `…\scripts` — сам `.py`.
+2. Customize → Customize User Interface → категория «AutoDeploy» → макрос `<имя>_py` → назначить
+   на кнопку/панель, нажать: Python-скрипт выполняется; при ошибке — окно «Не удалось запустить…».
+3. Проверить кириллицу в tooltip (UTF-8 в `.mcr`) — если «кракозябры», занести в B33.
 
 ## 5. Не делалось / осталось
 
-* Онлайн-сверка справочника не выполнена (403/429) — числа 2015–2020 и 2025–2027 остались
-  «оценка»; нужен доступ к документации Autodesk или сверка Заказчиком.
-* Живой запуск `main.pyw` под UAC и реальная установка в 3ds Max не выполнялись (запрещено
-  задачей); вкладки проверены в реальном окне без UAC (подменён `IsUserAnAdmin`).
-* Вкладки «Анализ сцены» и «Проверка работоспособности» не снимались (нужны Max и его лог).
-* `APP_VERSION` 1.0 не менялась; новых долгов нет.
+* **Живьём не проверено (нет лицензии):** `python.ExecuteFile` в Max 2022/2024, загрузка
+  `usermacros\*_py.mcr`, UTF-8 в `.mcr`, абсолютный путь при переносе/апгрейде Max → долг **B33**.
+* `.ms`-обёртка использует `getDir #scripts` — совпадение с `target.scripts` (`<root>\scripts`) не
+  проверялось живьём (тоже в B33; поведение `.ms` в §25 не менялось).
+* Скриншоты не переснимались, `.exe` не пересобирался, на GitHub ничего не выкладывалось (по
+  условию задачи). `§24` не был закоммичен ранее — закоммичен вместе с §25.
+* `APP_VERSION` 1.0 не менялась; рекомендаций по версии нет.
 
 ---
 RETURN---
 STATUS: ok
-CHANGED_FILES: deployer/installers.py, deployer/compat.py, deployer/inventory.py, main.pyw, README.md, system_requirements.json, .clinerules/screenshots.md, _screenshots/ (7 файлов), screenshots/ (7 PNG), memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
-VALIDATION: test/_check23.py 128/128 (5 расширений × can_handle/install/package/verify/uninstall + регресс .ms/.py/.mcr/.dll/.dlu/.dlt/.flt/.mzp/unknown + QUEUE_EXTENSIONS по AST); 7 снимков PrintWindow (6 драйвером + лаунчер make_screens.py) — просмотрены, реальных путей нет; онлайн-сверка: autodesk.com 403, help.autodesk.com 403, web.archive.org 429 — «оценка» оставлена; память: project-map 12 138 Б, changelog 10 733 Б, backlog 5 157 Б; временные файлы, test/sdm23_*, C:\TestMax удалены; APP_VERSION = 1.0
-NEXT_ACTION: Открыть `screenshots\` и README → «Скриншоты», проверить кадры; при доступе к документации Autodesk — выдать задачу на онлайн-сверку 2015–2020 и 2025–2027.
+CHANGED_FILES: deployer/installers.py, main.pyw, README.md, system_requirements.json, memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/backlog_frozen.md, memory-bank/changelog.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, _exchange/report.md (+ закоммичены висевшие правки §24: launcher.pyw, .clinerules/screenshots.md, tools/, _screenshots/ удалён)
+VALIDATION: test/_check25.py 81/81 (плагины .dlo/.dlr/.dle/.dla/.gup → DluInstaller: plugins / ApplicationPlugins / реестр / verify / uninstall; .py → scripts + usermacros/<имя>_py.mcr с python.ExecuteFile, verify/uninstall/старая запись/имя с пробелом/.ms рядом; справочник «оценка» и checked_note; main.pyw по AST; APP_VERSION = 1.0); обёртка просмотрена; временные файлы и тест удалены; память: backlog 6 637 Б, changelog 10 858 Б, project-map 11 952 Б
+NEXT_ACTION: Проверить .py в живом 3ds Max 2022/2024 (макрос в Customize → скрипт запускается) — B33.
 ---END---
-

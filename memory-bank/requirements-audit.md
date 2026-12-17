@@ -959,4 +959,49 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
   `make_screens.py` — лаунчер; временные файлы, `test\sdm23_*` и `C:\TestMax` удалены.
   `APP_VERSION` = 1.0 не менялась.
 
+### §5.25 — §25: `.py` в 3ds Max (B27, минимально), подтверждение плагинов §23, сверка справочника
+
+* **Аудит `.py` (как 3ds Max запускает Python-скрипт).** У Max свой Python-хост (встроенный
+  интерпретатор); `fileIn` читает файл как MAXScript и Python не исполняет (B24) — поэтому
+  `.py`, просто лежащий в `scripts`, сам не запускается. Штатная точка входа из MAXScript —
+  `python.Execute` (строка кода) и `python.ExecuteFile "<путь>"` (файл) — MAXScript Reference,
+  раздел Python Interface; `pymxs` (в старых Max — `maxplus`) — обратное направление
+  (из Python звать MAXScript), запуск файла он не решает. Startup Max выполняет только `.ms`
+  из `scripts\Startup`, поэтому авто-старт `.py` — только через `.ms`-лаунчер. Онлайн-документацию
+  сверить не удалось (help.autodesk.com — HTTP 403), опора — на известный интерфейс MAXScript.
+* **Варианты.** (A) `.mcr`-обёртка в `usermacros`: `macroScript <имя>_py … python.ExecuteFile
+  "<абсолютный путь .py>"` — **выбран** (как `.ms`: макрос категории AutoDeploy, назначается
+  на кнопку/панель; сам `.py` по-прежнему копируется в `scripts`; ошибка запуска — try/catch
+  с сообщением). (B) `.ms`-лаунчер в `scripts` — работает через Scripting → Run Script, но без
+  макроса в меню. (C) Startup-лаунчер — авто-запуск при старте Max (нужен запуск «по кнопке»,
+  не автозапуск). (D) ничего не делать (только копия в `scripts`) — прежнее поведение,
+  неудобно. (E) регистрация через `pymxs` — всё равно требует `.ms`-старта, сложнее.
+  B/C/D/E не реализованы — задокументированы.
+* **Реализовано.** `deployer\installers.py`: `PyInstallerFile.install` — `.py` → `scripts`
+  + при `target.usermacros` обёртка `usermacros\<имя>_py.mcr` (`_write_py_macro_wrapper`),
+  `Report.dest` = `[.py, .mcr]`, реестр `type=script`, `paths` — оба файла; `_py_macro_name` —
+  безопасный идентификатор MAXScript (латиница/цифры/`_`, crc32 при замене символов, префикс
+  `py_` для имени с цифры), суффикс `_py` — не занять `.mcr` одноимённого `.ms`; `uninstall`
+  удаляет оба файла (и обёртку по старой записи, где в реестре только `.py`), `.mcr` от `.ms`
+  не трогает; `verify_install` для `PyInstallerFile` требует `.mcr` (если есть `usermacros`).
+  `main.pyw` — справка «Куда устанавливается» (`.ms/.mse` и `.py`), `README.md` — строка
+  «Установка». `APP_VERSION` = 1.0 не менялась.
+* **Живьём не проверено (нет лицензии):** вызов `python.ExecuteFile` в Max 2022/2024, загрузка
+  `usermacros\*_py.mcr`, кодировка UTF-8 в `.mcr` (кириллица в tooltip), абсолютный путь при
+  переезде/апгрейде Max. Долг B33.
+* **Плагины §23 (A).** Повторно подтверждено тестом §25: `.dlo/.dlr/.dle/.dla/.gup` —
+  `DluInstaller`, `plugins` или пакет в `ApplicationPlugins`, реестр `plugin`/`package`,
+  `verify_install`, `uninstall`; код §23 не менялся (задача §25 писалась до §23).
+* **Сверка справочника (C).** Повторная попытка 17.12.2026: autodesk.com и help.autodesk.com —
+  HTTP 403, web.archive.org — HTTP 429, DuckDuckGo — капча, Bing — пусто/не по теме. Числа не
+  менялись, 2015–2020 и 2025–2027 — по-прежнему «оценка»; `system_requirements.json` —
+  пометка §25 в `checked_note`.
+* **Проверено.** `test\_check25.py` — **81/81** (плагины: 5 расширений × can_handle / выбор /
+  install в plugins / реестр / verify / uninstall + пакет → ApplicationPlugins, пропажа манифеста,
+  uninstall папки; регресс типов и отказа; `.py`: обёртка/содержимое/путь, verify, реестр,
+  uninstall (новый и старый формат), без usermacros, имя с пробелом, `.ms`+`.py` рядом;
+  справочник: «оценка» и `checked_note`; `main.pyw` по AST, `app_meta`, без Qt). Временные файлы
+  и `test\_check25.py` удалены.
+
+
 

@@ -385,3 +385,41 @@ C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет да�
 
 10. §19+§17: `OUT\3Ds_Max_Script_Manager.exe` и `OUT\3DSM_Launcher.exe` на месте (`OUT\build.log`); `3DSM_Launcher.exe --version` / `--check` / `--help` — rc 0 (вывод — в `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`: Python 3.15.2, PySide6, psutil — «есть», «ИТОГ: всё на месте»); `git remote -v` → `origin` GitHub, `git status --short` — пусто; `gh release view v1.0` — два ассета `.exe`; `system_requirements.json` внутри `.exe` (sha256 = исходник), `_MEIPASS` найден, иконка-ресурс у обоих.
 
+
+## §1 История проекта (§1, §8–§14, §16–§23) — перенесено 17.12.2026, задача §24
+
+GUI-деплойер скриптов для 3ds Max (Python + PySide6): находит установленные версии Max,
+раскладывает скрипты/плагины/архивы по папкам Max, ведёт реестр установленного. §8–§14 —
+удаление и техпроверка, `.dlu/.dlt/.flt` и пакеты, совместимость, перетаскивание, один
+экземпляр, логи, универсальный детект версий (`max_detect.py`/`max_versions.py`), скан
+окружения (`environment_scan.py`), анализ сцены `.max` и проверка работоспособности
+(`scene_analysis.py`, `health_check.py`); §13 — оценка системы под версию Max и под сцену
+(`system_estimate.py` + справочник `system_requirements.json`, B20, вкладка «🖥 Оценка системы»).
+
+**Разделение «код» / «контент» / «архив»:** §16–§20 — ядро без Qt — пакет `deployer\`
+(13 модулей), `main.pyw`, `launcher.pyw` (tkinter), `build_exe.py` + `build.bat`, иконка
+`GitHub\icon\icon.ico` (§20), сборщик; подробности и размеры — `project-map_arch.md` («§16», «§18»).
+§19+§17 — собраны оба `.exe` в `OUT\`, `README.md`, push в GitHub (`master`), релиз `v1.0`.
+§23 (B28 закрыта): плагины `.dlo/.dlr/.dle/.dla/.gup` → `DluInstaller` (манифест →
+`ApplicationPlugins`, иначе `plugins`); скриншоты `screenshots\` (7 PNG, вымышленные данные),
+набор `_screenshots\` + `.clinerules\screenshots.md`; онлайн-сверка справочника недоступна
+(403/429) — «оценка» оставлена.
+
+> §24: набор `_screenshots\` переименован в `tools\` (`tools\tools\*.py`); `InfoDialog` — две
+> вкладки; кнопки About/Help — сверху справа; лаунчер — название без версии, «Запустить …»
+> disabled без Python/пакетов.
+
+## §25: перенесено из `project-map.md` §10 (лимит 12 КБ, дословно) — пункты 3–12
+
+3. §16/§18: `py -3 -c "from deployer import installers; print([h.name for h in installers.HANDLERS])"`
+   — 7 обработчиков; `py -3 -B build_exe.py --dry-run --no-pause` — 2 цели (`3Ds_Max_Script_Manager.exe`
+   с `--add-data "<корень>\system_requirements.json;."`, `3DSM_Launcher.exe`) и `--icon "<корень>\icon.ico"`.
+4–10. Проверки §8–§20 — в `project-map_arch.md` §10 и там же «§23: перенесено из §10».
+11. §23: `py -3 -c "from deployer import installers; print(installers.DLU.EXTENSIONS)"` — 8
+   расширений; `screenshots\` — 7 PNG (вымышленные пути `C:\TestMax\...`, не `C:\Users`/`D:\Vibe`);
+   `tools\tools\screenshot_window.py --list` — инструмент из набора на месте (§24: `tools\`).
+12. §24: `main.pyw` — кнопки «О программе»/«Справка» сверху справа, `InfoDialog` с двумя
+   вкладками; `launcher.pyw` — About/Help в шапке справа, «Запустить 3ds Max Script Manager»
+   disabled без Python/пакетов; `tools\tools\*.py --help` — код 0.
+
+

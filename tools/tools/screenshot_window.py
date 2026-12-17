@@ -11,7 +11,7 @@ ctypes. Окно рисуется целиком самим Windows (PrintWindow
 
 Куда сохраняет: `--out` (имя файла или путь) → `--dir` → переменная окружения
 SCREENSHOT_DIR → `<корень проекта>/screenshots`. Корень проекта — родитель
-папки набора (папка с именем на `_`, внутри которой лежит `tools`), иначе
+папки набора (имя на `_` или `tools`, внутри которой лежит `tools`), иначе
 папка самого скрипта. Пути нигде не захардкожены: проект переносится на другой
 компьютер без правок.
 
@@ -177,13 +177,17 @@ def kit_root(script_path=None) -> Path:
 
 
 def project_root(script_path=None) -> Path:
-    """Корень проекта: родитель папки набора с именем на `_`, иначе папка набора.
+    """Корень проекта: родитель папки набора, иначе папка набора.
 
-    Схема `<проект>\\_screenshots\\tools\\screenshot_window.py` → `<проект>`.
+    Схема `<проект>\\_screenshots\\tools\\screenshot_window.py` → `<проект>`;
+    `<проект>\\tools\\tools\\screenshot_window.py` (набор переименован в `tools`) → `<проект>`.
     Если скрипт скопирован прямо в корень проекта — вернётся эта же папка.
     """
     kit = kit_root(script_path)
-    if kit.name.startswith("_") and kit.parent.name and kit.parent != kit:
+    if not kit.parent.name or kit.parent == kit:
+        return kit
+    here = Path(script_path or __file__).resolve().parent
+    if kit.name.startswith("_") or (kit.name.lower() == "tools" and here.name.lower() == "tools"):
         return kit.parent
     return kit
 

@@ -224,6 +224,17 @@ def _stretch_table(table: QTableWidget, min_height: int = 140) -> None:
     table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
     table.verticalHeader().setDefaultSectionSize(24)
 
+# §24 A01: кнопки «О программе» и «Справка» — визуально как кнопки (рамка, фон, ховер)
+INFO_BUTTON_STYLE = (
+    "QPushButton {background:#f3f3f3; border:1px solid #9aa0a6; border-radius:4px;"
+    " padding:4px 12px; color:#202124;}"
+    "QPushButton:hover {background:#e8f0fe; border-color:#3b82f6;}"
+    "QPushButton:pressed {background:#d2e3fc;}"
+)
+# §24 A02: заголовки вкладок окна «О программе» / «Справка»
+INFO_TAB_ABOUT = "О программе"
+INFO_TAB_HELP = "Справка"
+
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
 ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
@@ -679,7 +690,10 @@ def help_text() -> str:
         "    проверку целиком.",
         "",
         "Куда устанавливается:",
-        "  • .ms, .py, .mse — в папку scripts выбранной версии 3ds Max;",
+        "  • .ms, .mse — в папку scripts выбранной версии 3ds Max (+ .mcr-обёртка в usermacros);",
+        "  • .py — в scripts + .mcr-обёртка в usermacros (макрос «<имя>_py», категория",
+        "    AutoDeploy): вызывает python.ExecuteFile — .py в 3ds Max запускает Python-хост,",
+        "    а не fileIn;",
         "  • .mcr — в usermacros;",
         "  • .dll, .dlm — в plugins;",
         "  • .dlu, .dlt, .flt, .dlo, .dlr, .dle, .dla, .gup — в plugins; если рядом есть",
@@ -708,7 +722,9 @@ def help_text() -> str:
         "    (3 архивные копии по 1 МБ);",
         "  • второй экземпляр программы не запускается — показывается сообщение;",
         "  • внизу главного окна — футер: название, код, версия и автор (из app_meta.py);",
-        "    «О программе» и «Справка» — в меню «Справка» (не в каждой вкладке).",
+        "  • вверху справа — две кнопки «О программе» и «Справка»: открывают одно окно",
+        "    с двумя вкладками «О программе» и «Справка» (они же — в меню «Справка»;",
+        "    «Справка» открывается ещё и по F1).",
         "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
@@ -718,31 +734,50 @@ def help_text() -> str:
 
 
 class InfoDialog(QDialog):
-    """Простое окно с текстом и кнопкой «Закрыть» — для «О программе» и «Справки»."""
+    """Окно «О программе» и «Справка» — две вкладки и кнопка «Закрыть» (§24 A02).
 
-    def __init__(self, title: str, text: str, parent=None):
+    Вкладки «О программе» и «Справка» в одном окне; заголовок окна — по активной
+    вкладке: «О программе — <название>» / «Справка — <название>» (данные — из
+    app_meta.py). Открывается на нужной вкладке: `InfoDialog(parent, tab=0)` —
+    «О программе», `tab=1` — «Справка».
+    """
+
+    def __init__(self, parent=None, tab: int = 0):
         super().__init__(parent)
-        self.setWindowTitle(title)
-        self.resize(640, 520)
+        self.resize(680, 560)
         layout = QVBoxLayout(self)
-        view = QTextEdit(self)
-        view.setReadOnly(True)
-        view.setPlainText(text)
-        layout.addWidget(view)
+        self.info_tabs = QTabWidget(self)
+        self.about_view = QTextEdit(self)
+        self.about_view.setReadOnly(True)
+        self.about_view.setPlainText(about_text())
+        self.help_view = QTextEdit(self)
+        self.help_view.setReadOnly(True)
+        self.help_view.setPlainText(help_text())
+        self.info_tabs.addTab(self.about_view, INFO_TAB_ABOUT)
+        self.info_tabs.addTab(self.help_view, INFO_TAB_HELP)
+        self.info_tabs.currentChanged.connect(self._update_title)
+        layout.addWidget(self.info_tabs)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.info_tabs.setCurrentIndex(1 if int(tab) else 0)
+        self._update_title()
+
+    def _update_title(self, _index: int = -1) -> None:
+        """Заголовок окна — по активной вкладке (как у прежних отдельных окон)."""
+        name = self.info_tabs.tabText(self.info_tabs.currentIndex())
+        self.setWindowTitle(f"{name} — {APP_TITLE}")
 
 
 def build_about_dialog(parent=None) -> QDialog:
-    """Собрать окно «О программе» (заголовок — из app_meta.py)."""
-    return InfoDialog(f"О программе — {APP_TITLE}", about_text(), parent)
+    """Собрать окно «О программе» (вкладка «О программе»; заголовок — из app_meta.py)."""
+    return InfoDialog(parent, tab=0)
 
 
 def build_help_dialog(parent=None) -> QDialog:
-    """Собрать окно «Справка» (заголовок — из app_meta.py)."""
-    return InfoDialog(f"Справка — {APP_TITLE}", help_text(), parent)
+    """Собрать окно «Справка» (вкладка «Справка»; заголовок — из app_meta.py)."""
+    return InfoDialog(parent, tab=1)
 
 
 # --- §12 (B18): анализ сцены .max в отдельном потоке (3dsmaxbatch может идти долго) ---
@@ -816,10 +851,29 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(self.main_splitter)
         self.tabs = QTabWidget()
         self.main_splitter.addWidget(self.tabs)
+        # §24 A01/A02: две отдельные кнопки «О программе» и «Справка» — сверху справа,
+        # визуально как кнопки (рамка, фон, ховер); открывают окно с двумя вкладками
+        corner = QWidget()
+        corner_layout = QHBoxLayout(corner)
+        corner_layout.setContentsMargins(0, 0, 4, 0)
+        corner_layout.setSpacing(6)
+        self.btn_about = QPushButton("О программе")
+        self.btn_about.setToolTip("О программе: название, версия, автор — из app_meta.py")
+        self.btn_about.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_about.setStyleSheet(INFO_BUTTON_STYLE)
+        self.btn_about.clicked.connect(self.show_about)
+        self.btn_help = QPushButton("Справка")
+        self.btn_help.setToolTip("Справка: что делает программа и как ею пользоваться (F1)")
+        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_help.setStyleSheet(INFO_BUTTON_STYLE)
+        self.btn_help.clicked.connect(self.show_help)
+        corner_layout.addWidget(self.btn_about)
+        corner_layout.addWidget(self.btn_help)
+        self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         # §20: футер — название, код, версия и автор только из app_meta.py (без литералов)
         self.footer = QLabel(f"{APP_TITLE} · {APP_NAME} · версия {APP_VERSION} · автор {APP_AUTHOR}")
         self.footer.setStyleSheet("color:#555; padding:2px;")
-        self.footer.setToolTip("Данные — из app_meta.py; окна «О программе» и «Справка» — в меню «Справка»")
+        self.footer.setToolTip("Данные — из app_meta.py; кнопки «О программе» и «Справка» — сверху справа")
         root_layout.addWidget(self.footer)
 
         # --- §20 A01/A02: вкладка «Установка» — файлы, очередь, версия, отчёт ---

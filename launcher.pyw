@@ -739,9 +739,15 @@ def help_text() -> str:
         "2. «Проверить снова» — перепроверить Python и пакеты.",
         "3. «Установить недостающее» — pip install --user --upgrade только недостающих;",
         "   вывод — в журнал окна и в файл лога; окно не закрывается.",
-        f"4. «Запустить» — {APP_EXE_NAME} рядом с лаунчером (если собран),",
+        f"4. «Запустить {APP_TITLE}» — {APP_EXE_NAME} рядом с лаунчером (если собран),",
         f"   иначе {APP_SCRIPT_NAME} через найденный Python {MIN_PYTHON_TEXT}+.",
+        f"   Кнопка недоступна, пока не найден Python {MIN_PYTHON_TEXT}+ и не установлены все пакеты;",
+        "   подсказка под кнопкой показывает, чего не хватает.",
         "   Права администратора лаунчер не просит — программа сама запросит UAC.",
+        "",
+        "Окно лаунчера:",
+        f"  • заголовок — «{LAUNCHER_TITLE}» (без версии; версия — в «О программе»);",
+        "  • «О программе» и «Справка» — кнопки наверху справа.",
         "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
@@ -789,8 +795,16 @@ class LauncherWindow:
         pad = 10
         top = ttk.Frame(self.root, padding=(pad, pad, pad, 0))
         top.pack(fill="x")
-        ttk.Label(top, text=f"{LAUNCHER_TITLE} — версия {APP_VERSION}",
-                  font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        # §24 B01/B03: название без версии (версия — в «О программе»);
+        # «О программе» и «Справка» — наверху справа, как в главной программе
+        header = ttk.Frame(top)
+        header.pack(fill="x")
+        ttk.Label(header, text=LAUNCHER_TITLE,
+                  font=("Segoe UI", 14, "bold")).pack(side="left", anchor="w")
+        self.b_help = ttk.Button(header, text="Справка", command=self.show_help)
+        self.b_about = ttk.Button(header, text="О программе", command=self.show_about)
+        self.b_help.pack(side="right", padx=(6, 0))
+        self.b_about.pack(side="right")
         self.info_label = ttk.Label(top, text="", foreground="#555", wraplength=880,
                                     justify="left")
         self.info_label.pack(anchor="w", pady=(3, 0))
@@ -818,14 +832,15 @@ class LauncherWindow:
         self.b_check = ttk.Button(bar, text="Проверить снова", command=self.refresh)
         self.b_install = ttk.Button(bar, text="Установить недостающее",
                                     command=self.start_install)
-        self.b_run = ttk.Button(bar, text="Запустить", command=self.run_app)
-        self.b_help = ttk.Button(bar, text="Справка", command=self.show_help)
-        self.b_about = ttk.Button(bar, text="О программе", command=self.show_about)
+        # §24 B02: информативная кнопка «Запустить …»; disabled, пока нет Python/пакетов
+        self.b_run = ttk.Button(bar, text=f"Запустить {APP_TITLE}", command=self.run_app)
         self.b_check.pack(side="left", padx=(0, 6))
         self.b_install.pack(side="left", padx=(0, 6))
-        self.b_run.pack(side="right", padx=(6, 0))
-        self.b_about.pack(side="right", padx=(6, 0))
-        self.b_help.pack(side="right", padx=(6, 0))
+        self.b_run.pack(side="right")
+        # §24 B02: подсказка под кнопкой — доступна или почему недоступна
+        self.run_hint = ttk.Label(self.root, text="", foreground="#777",
+                                  wraplength=880, justify="left")
+        self.run_hint.pack(fill="x", padx=pad, pady=(2, 0))
 
         low = ttk.Frame(self.root, padding=(pad, pad, pad, 0))
         low.pack(fill="both", expand=True)
@@ -866,13 +881,40 @@ class LauncherWindow:
             pass
 
     def set_busy(self, busy: bool) -> None:
-        """Заблокировать кнопки, пока идёт установка."""
+        """Заблокировать кнопки, пока идёт установка («Запустить» — по готовности, refresh)."""
         self.busy = busy
-        for button in (self.b_check, self.b_install, self.b_run):
+        for button in (self.b_check, self.b_install):
             try:
                 button.configure(state="disabled" if busy else "normal")
             except Exception:
                 pass
+        try:
+            if busy:
+                self.b_run.configure(state="disabled")
+        except Exception:
+            pass
+
+    def run_ready(self) -> bool:
+        """§24 B02: запускать можно — найден Python 3.15+ и все пакеты из requirements.txt."""
+        if self.python is None:
+            return False
+        return not missing_requirements(self.states)
+
+    def set_run_hint(self, ready: bool, missing: Sequence[Requirement]) -> None:
+        """§24 B02: подсказка под кнопкой «Запустить …» — доступна или почему нет."""
+        if ready:
+            text = f"Кнопка «Запустить {APP_TITLE}» доступна: Python и все пакеты на месте."
+        elif self.python is None:
+            text = (f"Кнопка «Запустить {APP_TITLE}» недоступна: нужен Python "
+                    f"{MIN_PYTHON_TEXT}+ — нажмите «Проверить снова».")
+        else:
+            names = ", ".join(item.name for item in missing)
+            text = (f"Кнопка «Запустить {APP_TITLE}» недоступна: не установлены пакеты "
+                    f"({names}) — нажмите «Установить недостающее».")
+        try:
+            self.run_hint.configure(text=text)
+        except Exception:
+            pass
 
     # ---- окна «О программе» / «Справка» ----
     def show_text_dialog(self, title: str, text: str):
@@ -986,10 +1028,13 @@ class LauncherWindow:
                 else "disabled")
         except Exception:
             pass
+        # §24 B02: «Запустить …» — только когда Python 3.15+ и все пакеты на месте
+        ready = self.run_ready()
         try:
-            self.b_run.configure(state="disabled" if self.busy else "normal")
+            self.b_run.configure(state="normal" if (ready and not self.busy) else "disabled")
         except Exception:
             pass
+        self.set_run_hint(ready, missing)
         log_line("проверка: python=" + (self.python.version_text if self.python else "нет")
                  + "; " + ", ".join(
                      f"{state.requirement.name}={'ok' if state.ok else 'нет'}"

@@ -3,7 +3,7 @@
 Правила для Cline. Действуют всегда, когда нужно сделать скриншоты проекта
 (README, документация, отчёт, проверка UI).
 
-Набор лежит в папке `_screenshots/` в корне проекта (имя папки может быть
+Набор лежит в папке `tools/` в корне проекта (имя папки может быть
 другим, если её переименовали; пути внутри набора относительные). Этот файл
 копируется в `.clinerules/` проекта рядом с остальными правилами — тогда Cline
 читает его автоматически.
@@ -83,8 +83,8 @@
   Готовый инструмент: `tools/screenshot_window.py` из этого набора:
 
   ```bat
-  python _screenshots\tools\screenshot_window.py --list "Заголовок"
-  python _screenshots\tools\screenshot_window.py "Заголовок" --out 01_main_window
+  python tools\tools\screenshot_window.py --list "Заголовок"
+  python tools\tools\screenshot_window.py "Заголовок" --out 01_main_window
   ```
 
 * Для нескольких экранов подряд — драйвер `tools/make_screens.py`

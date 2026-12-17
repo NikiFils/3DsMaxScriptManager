@@ -1,4 +1,4 @@
-# _Screenshot-kit — набор для скриншотов окон приложений
+# tools — набор для скриншотов окон приложений
 
 Самодостаточный набор инструментов и правил для съёмки скриншотов окон
 приложений через Cline. Подходит для любого проекта на Windows:
@@ -36,7 +36,7 @@ Python/Tkinter, PySide, Flet, консольные скрипты, `.exe` — в
 ## 2. Состав пакета
 
 ```
-_Screenshot-kit\
+tools\
 ├── README.md                    ← этот файл
 ├── requirements.txt             ← Pillow (единственная зависимость)
 ├── .clinerules\
@@ -66,31 +66,31 @@ _Screenshot-kit\
 ## 3. Как использовать в новом проекте
 
 1. **Скопировать папку набора целиком** в корень проекта, например как
-   `_screenshots\` (можно оставить имя `_Screenshot-kit\` — пути внутри набора
+   `tools\` (или `_screenshots\` / `_Screenshot-kit\` — пути внутри набора
    относительные и от имени не зависят). Корнем проекта считается родитель
-   папки набора с именем на `_`; если скопировать скрипты прямо в корень —
-   корнем станет папка со скриптами.
+   папки набора (имя на `_` или `tools`); если скопировать скрипты прямо в
+   корень — корнем станет папка со скриптами.
 2. **Скопировать правила** `.clinerules\screenshots.md` в `.clinerules\`
    проекта — рядом с другими правилами (например, `workflow.md` из
    `_Starter-kit`). Только тогда Cline видит правила автоматически.
 3. Поставить зависимость (если ещё нет Pillow):
 
    ```bat
-   pip install -r _screenshots\requirements.txt
+   pip install -r tools\requirements.txt
    ```
 
 4. Убедиться, что инструмент видит окна:
 
    ```bat
-   python _screenshots\tools\screenshot_window.py --list
-   python _screenshots\tools\screenshot_window.py --list "Блокнот"
+   python tools\tools\screenshot_window.py --list
+   python tools\tools\screenshot_window.py --list "Блокнот"
    ```
 
 5. Снять один снимок вручную (проверка):
 
    ```bat
    start notepad
-   python _screenshots\tools\screenshot_window.py "Блокнот" --out 01_main_window
+   python tools\tools\screenshot_window.py "Блокнот" --out 01_main_window
    ```
 
    (у `notepad.exe` заголовок вида `Безымянный — Блокнот` / `Untitled - Notepad`,
@@ -104,7 +104,7 @@ _Screenshot-kit\
 > Если в проекте уже лежит `_github-kit` со своими скриптами съёмки (там
 > используется сторонний пакет `uppercut-windows-window-capture`), этот набор
 > работает независимо: только Pillow + `ctypes`. При необходимости замените
-> команды `_github-kit\screenshot_window.py` на `_screenshots\tools\screenshot_window.py`.
+> команды `_github-kit\screenshot_window.py` на `tools\tools\screenshot_window.py`.
 
 
 ---
@@ -114,15 +114,15 @@ _Screenshot-kit\
 ### 4.1. `screenshot_window.py` — один снимок окна
 
 ```bat
-python _screenshots\tools\screenshot_window.py --list
-python _screenshots\tools\screenshot_window.py --list "Настройки"
-python _screenshots\tools\screenshot_window.py "Моё приложение" --out 01_main_window
-python _screenshots\tools\screenshot_window.py "Моё приложение" --out 01_main --client
-python _screenshots\tools\screenshot_window.py "Моё приложение" --out 01_main --max-width 1200
-python _screenshots\tools\screenshot_window.py --pid 1234 --out 01_main
-python _screenshots\tools\screenshot_window.py --hwnd 0x1A2B3C --out 01_main
-python _screenshots\tools\screenshot_window.py "О программе" --match exact --timeout 5 --out 03_about
-python _screenshots\tools\screenshot_window.py "Моё приложение" --restore --delay 2 --out 04_progress
+python tools\tools\screenshot_window.py --list
+python tools\tools\screenshot_window.py --list "Настройки"
+python tools\tools\screenshot_window.py "Моё приложение" --out 01_main_window
+python tools\tools\screenshot_window.py "Моё приложение" --out 01_main --client
+python tools\tools\screenshot_window.py "Моё приложение" --out 01_main --max-width 1200
+python tools\tools\screenshot_window.py --pid 1234 --out 01_main
+python tools\tools\screenshot_window.py --hwnd 0x1A2B3C --out 01_main
+python tools\tools\screenshot_window.py "О программе" --match exact --timeout 5 --out 03_about
+python tools\tools\screenshot_window.py "Моё приложение" --restore --delay 2 --out 04_progress
 ```
 
 | Ключ | Что делает |
@@ -152,11 +152,11 @@ python _screenshots\tools\screenshot_window.py "Моё приложение" --r
 ### 4.2. `screenshot.py` — снимок всего экрана (запасной вариант)
 
 ```bat
-python _screenshots\tools\screenshot.py screenshots\00_screen.png
-python _screenshots\tools\screenshot.py --out 00_screen --max-width 1600 --delay 1
-python _screenshots\tools\screenshot.py --out dual --all-monitors
-python _screenshots\tools\screenshot.py --out second --monitor 2
-python _screenshots\tools\screenshot.py --out area --region 0 0 1280 720
+python tools\tools\screenshot.py screenshots\00_screen.png
+python tools\tools\screenshot.py --out 00_screen --max-width 1600 --delay 1
+python tools\tools\screenshot.py --out dual --all-monitors
+python tools\tools\screenshot.py --out second --monitor 2
+python tools\tools\screenshot.py --out area --region 0 0 1280 720
 ```
 
 `--all-screens` — псевдоним `--all-monitors`. `--monitor N` работает только в
@@ -167,7 +167,7 @@ Windows (перечисление мониторов через WinAPI, `1` — 
 Аргументами:
 
 ```bat
-python _screenshots\tools\make_screens.py --app "python app.py" --out-dir screenshots --timeout 20 ^
+python tools\tools\make_screens.py --app "python app.py" --out-dir screenshots --timeout 20 ^
     --shot "Моё приложение=01_main_window.png" ^
     --shot "Настройки=02_settings.png" ^
     --shot "О программе=03_about.png" --report screens_report.json
@@ -192,7 +192,7 @@ JSON-конфигом (удобнее для Cline — можно положит
 ```
 
 ```bat
-python _screenshots\tools\make_screens.py --config screens.json
+python tools\tools\make_screens.py --config screens.json
 ```
 
 | Ключ | Смысл |
@@ -239,7 +239,7 @@ python _screenshots\tools\make_screens.py --config screens.json
 3. по умолчанию — `<корень проекта>\screenshots`.
 
 Корень проекта вычисляется от расположения скрипта: если папка набора начинается
-с `_` (например, `_screenshots\` или `_Screenshot-kit\`), корень — её родитель;
+с `_` или `tools` (например, `_screenshots\`, `_Screenshot-kit\`, `tools\`), корень — её родитель;
 если скрипты лежат прямо в корне проекта — сам корень. **Абсолютных путей в
 коде и правилах нет**, поэтому проект переносится на другой компьютер без правок.
 
@@ -305,8 +305,8 @@ python _screenshots\tools\make_screens.py --config screens.json
 ## 9. Проверка пакета
 
 ```bat
-python _screenshots\tools\screenshot_window.py --list
-python _screenshots\tools\make_screens.py --app "notepad" --out-dir %TEMP%\shot_test ^
+python tools\tools\screenshot_window.py --list
+python tools\tools\make_screens.py --app "notepad" --out-dir %TEMP%\shot_test ^
     --shot "Блокнот=01_test.png" --timeout 10
 ```
 
@@ -316,7 +316,7 @@ python _screenshots\tools\make_screens.py --app "notepad" --out-dir %TEMP%\shot_
 Проверка синтаксиса всех скриптов без `.pyc` и мусора:
 
 ```bat
-for %f in (_screenshots\tools\*.py) do py -3 -B %f --help >nul
+for %f in (tools\tools\*.py) do py -3 -B %f --help >nul
 ```
 
 ---

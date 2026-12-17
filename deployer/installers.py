@@ -15,6 +15,12 @@
 CivilView, V-Ray; `.gup` — GUP-плагины Max) — обработка та же: пакет с `PackageContents.xml`
 → `ApplicationPlugins`, иначе — `plugins`.
 
+§25 (B27): `.py` по-прежнему копируется в `scripts`, но теперь рядом создаётся `.mcr`-обёртка
+в `usermacros`: `macroScript … python.ExecuteFile "<абсолютный путь .py>"`. Запускать `.py`
+через `fileIn` нельзя (B24), а `python.ExecuteFile` — штатная команда MAXScript для запуска
+Python-файла Python-хостом 3ds Max (есть в Max с Python; 2022/2024 — да). Живьём в 3ds Max
+не проверялось (нет лицензии) — см. отчёт §25.
+
 §8: `InstallRecord` (запись реестра в едином виде), `uninstall_file`/`uninstall_record`
 (удаление «своего»: файлы, `.mcr`-обёртка, Startup-лаунчеры) и `verify_install`
 (техническая проверка после установки без 3ds Max). Удаление — только внутри
@@ -26,9 +32,11 @@ CivilView, V-Ray; `.gup` — GUP-плагины Max) — обработка та
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -281,6 +289,60 @@ tooltip:"Запуск скрипта {script_name}"
     return macro_path
 
 
+# §25 (B27): обёртка `.py` — `_py`-суффикс, чтобы не занять `.mcr` одноимённого `.ms`
+PY_MACRO_SUFFIX = "_py"
+
+
+def _py_macro_name(script_name: str) -> str:
+    """Имя macroScript (и файла `.mcr`) для `.py`: `<имя>_py`, безопасное для MAXScript.
+
+    MAXScript не принимает в идентификаторе пробелы, дефисы и кириллицу: недопустимые
+    символы заменяются на `_`, к изменённому имени добавляется короткий crc32 (стабильный —
+    одинаковый при установке и при удалении), имя с цифры получает префикс `py_`.
+    """
+    stem = Path(str(script_name)).stem
+    safe = re.sub(r"[^0-9A-Za-z_]+", "_", stem).strip("_")
+    if not safe:
+        safe = "script"
+    if safe != stem:
+        safe = f"{safe}_{zlib.crc32(stem.encode('utf-8')) & 0xFFFF:04x}"
+    if not safe[0].isalpha():
+        safe = f"py_{safe}"
+    return f"{safe}{PY_MACRO_SUFFIX}"
+
+
+def _write_py_macro_wrapper(script_name: str, py_path: Path, usermacros_dir: Path,
+                            logs: List[str]) -> Optional[Path]:
+    """`.mcr`-обёртка `macroScript … python.ExecuteFile` для `.py` (§25, B27).
+
+    `fileIn` в 3ds Max Python не запускает (B24), а `python.ExecuteFile <путь>` — штатная
+    команда MAXScript: Python-хост Max выполняет файл. Путь — абсолютный (та папка `scripts`,
+    куда реально легло копирование): так обёртка не зависит от того, что вернёт `getDir #scripts`.
+    Ошибка запуска (в т.ч. Max без Python) — понятное сообщение, а не молчание.
+    """
+    macro_name = _py_macro_name(script_name)
+    py_path_text = str(py_path).replace("\\", "\\\\")
+    macro_content = f'''macroScript {macro_name}
+category:"AutoDeploy"
+buttonText:"{macro_name}"
+tooltip:"Запуск Python-скрипта {script_name}"
+(
+    try (
+        python.ExecuteFile "{py_path_text}"
+    ) catch (
+        messageBox "Не удалось запустить Python-скрипт {script_name}. Нужна поддержка Python в 3ds Max (python.ExecuteFile)." title:"AutoDeploy"
+    )
+)
+'''
+    usermacros_dir.mkdir(parents=True, exist_ok=True)
+    macro_path = usermacros_dir / f"{macro_name}.mcr"
+    if macro_path.exists():
+        logs.append(f"⚠️ Перезаписан существующий макрос: {macro_path}")
+    macro_path.write_text(macro_content, encoding='utf-8')
+    logs.append(f"✅ Создан макрос для {script_name} (python.ExecuteFile) -> {macro_path}")
+    return macro_path
+
+
 # --- HANDLERS ---
 
 class MsInstaller(Installer):
@@ -347,7 +409,11 @@ class MsInstaller(Installer):
 
 
 class PyInstallerFile(Installer):
-    """`.py` → scripts. Без `.mcr`-обёртки: `fileIn` в 3ds Max не запускает Python (B24)."""
+    """`.py` → scripts + `.mcr`-обёртка `python.ExecuteFile` в usermacros (§25, B27).
+
+    `fileIn` в 3ds Max Python не запускает (B24), поэтому обёртка вызывает
+    `python.ExecuteFile "<абсолютный путь>"` — штатный запуск Python-файла хостом Max.
+    """
     name = "PyInstallerFile"
     kind = "SCRIPT"
     EXTENSIONS = (".py",)
@@ -371,17 +437,53 @@ class PyInstallerFile(Installer):
             dest_dir.mkdir(parents=True, exist_ok=True)
             dest = dest_dir / file.name
             shutil.copy2(file, dest)
-            logs.append("ℹ️ Для .py .mcr-обёртка не создаётся (fileIn в 3ds Max не запускает Python-скрипты)")
+            items = [dest]
+            if target.usermacros:                       # §25 (B27): макрос-обёртка в usermacros
+                wrapper = _write_py_macro_wrapper(file.name, dest, Path(target.usermacros), logs)
+                if wrapper:
+                    items.append(wrapper)
+            logs.append("ℹ️ .py запускается Python-хостом 3ds Max: макрос вызывает python.ExecuteFile")
             logs.append(f"✅ {file.name} -> {dest_dir}")
-            return Report(source=file, handler=self.name, kind=self.kind, dest=[dest], ok=True,
+            return Report(source=file, handler=self.name, kind=self.kind, dest=items, ok=True,
                           dest_dir=dest_dir, registry_type="script", registry_path=dest, logs=logs)
         except Exception as e:
             return Report(source=file, handler=self.name, kind=self.kind, ok=False,
                           message=str(e), dest_dir=dest_dir, logs=logs)
 
     def uninstall(self, record: InstallRecord, targets: Optional[Sequence[Target]] = None) -> Report:
-        """Удалить `.py` из `scripts` (`.mcr`-обёртки у `.py` нет — B24)."""
-        return super().uninstall(record, targets)
+        """Удалить `.py` из `scripts` и его `.mcr`-обёртку (`python.ExecuteFile`, §25)."""
+        logs: List[str] = []
+        roots = allowed_uninstall_roots(targets)
+        removed, failed = _remove_record_paths(record, roots, logs)
+
+        wrapper_dirs: List[Path] = [Path(target.usermacros) for target in targets or []
+                                    if target.usermacros]
+        for path in record.paths:
+            if Path(path).parent.name.lower() == "usermacros":
+                wrapper_dirs.append(Path(path).parent)
+        stem = ""
+        for path in record.paths:                       # имя .py — по пути .py, иначе по обёртке
+            if Path(path).suffix.lower() == ".py":
+                stem = Path(path).stem
+                break
+        if not stem and record.paths:
+            stem = Path(record.paths[0]).stem
+            if stem.endswith(PY_MACRO_SUFFIX):
+                stem = stem[:-len(PY_MACRO_SUFFIX)]
+        if stem:
+            wrapper_name = f"{_py_macro_name(stem + '.py')}.mcr"
+            seen = set()
+            for folder in wrapper_dirs:
+                wrapper = Path(folder) / wrapper_name
+                if _norm_path(wrapper) in seen:
+                    continue
+                seen.add(_norm_path(wrapper))
+                if wrapper.exists():
+                    wrapper_removed, had_error = remove_install_path(wrapper, roots, logs)
+                    if wrapper_removed:
+                        removed.append(wrapper)
+                    failed += 1 if had_error else 0
+        return _removal_report(self, record, removed, failed, logs)
 
 
 # --- MCR / PLUGIN ---
@@ -923,6 +1025,10 @@ def verify_install(report: Report, target: Target,
                 problems.append(f"размер не совпадает: {path.name} ({size} ≠ {source_size})")
     if report.handler == MsInstaller.name and target.usermacros:
         wrapper = Path(target.usermacros) / f"{Path(report.source.name).stem}.mcr"
+        if not wrapper.exists():
+            problems.append(f"нет .mcr-обёртки: {wrapper}")
+    if report.handler == PyInstallerFile.name and target.usermacros:   # §25 (B27)
+        wrapper = Path(target.usermacros) / f"{_py_macro_name(report.source.name)}.mcr"
         if not wrapper.exists():
             problems.append(f"нет .mcr-обёртки: {wrapper}")
     if report.handler == MzpInstaller.name:

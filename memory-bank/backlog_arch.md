@@ -119,3 +119,12 @@ txt/json) — строка дословно в `backlog_arch.md`; B28 не тр�
 `compat.PLUGIN_EXTS` и `inventory.FIND_NAME_EXTS` дополнены, `QUEUE_EXTENSIONS` в `main.pyw`
 обновлён; проверено `test\_check23.py` — 128/128. B27 (заморожена) не трогалась.
 
+## §25 (17.12.2026) — закрытые строки `backlog.md` дословно
+
+| B27 | `.py` в 3ds Max: правильный запуск (Python-хост / `pymxs` / пункт меню) — сейчас `.py` только копируется в `scripts` без `.mcr`-обёртки | фича | средний | готово | … | §25: `.py` → `scripts` + `.mcr`-обёртка в `usermacros` (`macroScript <имя>_py … python.ExecuteFile "<путь>"`); `uninstall`/`verify_install`; живьём не проверено (нет лицензии) → B33 | 17.12.2026 |
+
+§25: B27 закрыта минимально — `PyInstallerFile` создаёт `.mcr`-обёртку `python.ExecuteFile`
+(`deployer\installers.py`), суффикс `_py` не затирает `.mcr` одноимённого `.ms`; аудит и
+варианты — `requirements-audit.md` §5.25. Проверено `test\_check25.py` — 81/81; B28
+подтверждена (код §23 не менялся); заведён B33 (живая проверка в Max).
+

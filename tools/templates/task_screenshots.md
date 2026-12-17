@@ -18,10 +18,10 @@
 ## Context (Контекст)
 
 - Проект: `<суть в одну строку>`
-- Набор скриншотов лежит в **`_screenshots\`** (или `_Screenshot-kit\`, если
-  папку не переименовывали). Начни с `_screenshots\README.md` — там все файлы
+- Набор скриншотов лежит в **`tools\`** (или `_screenshots\` / `_Screenshot-kit\`,
+  если папку ещё не переименовывали). Начни с `tools\README.md` — там все файлы
   и команды.
-- Зависимость одна: `pip install -r _screenshots\requirements.txt` (Pillow).
+- Зависимость одна: `pip install -r tools\requirements.txt` (Pillow).
 - Правила: `.clinerules\screenshots.md` (прочитать и следовать).
 - Ссылки: `memory-bank/project-map.md`, `_exchange/report.md`.
 
@@ -36,8 +36,8 @@
   относительные (от корня проекта). Временные данные — во `%TEMP%`.
 - Хранение — `screenshots\` в корне проекта; имена — `01_main_window.png`,
   `02_settings.png`, `03_about.png`, …
-- Съёмка — через PrintWindow (`_screenshots\tools\screenshot_window.py` или
-  `_screenshots\tools\make_screens.py`), а не «снимок экрана» с панелью задач.
+- Съёмка — через PrintWindow (`tools\tools\screenshot_window.py` или
+  `tools\tools\make_screens.py`), а не «снимок экрана» с панелью задач.
 - Только вымышленные данные (`%TEMP%\TestImages`, артикулы `11111`, `22222`),
   никаких реальных путей и имён пользователя.
 - Не менять код основной программы (только скриншоты, README-картинка и, если

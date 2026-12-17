@@ -224,3 +224,43 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
    в окне — вкладка «🌍 Окружение Max» (таблица, «🔄 Обновить окружение», «💾 Экспорт отчёта»
    txt/json), вкладка «📦 Скрипты» — как было. `test\` временные проверки удалены.
 
+## §4 Подробности §11–§13 и строки таблицы «Файлы» до §13 (перенесено 17.12.2026, задача §13)
+
+Дословно из `project-map.md` §4 перед сокращением до лимита 12 КБ (редакция после §12):
+
+| Файл | Назначение |
+|---|---|
+| `main.pyw` | §12: `SceneAnalysisWorker`, вкладки «🎬 Анализ сцены» (`SCENE_COLUMNS`, `scene_table`, `choose_scene_file`, `start_scene_analysis`, `on_scene_analysis_finished`) и «🩺 Проверка работоспособности» (`HEALTH_COLUMNS`, `health_table`, `refresh_health_table`, `set_all_health_checked`, `run_health_check`); §11 — `QTabWidget`: «📦 Скрипты» + «🌍 Окружение Max» (`ENV_COLUMNS`, `env_table`, `env_summary`, `refresh_environment_table`, `export_environment_report`); §13 — пятая вкладка «🖥 Оценка системы» (`ESTIMATE_COLUMNS`, `estimate_version`, `system_summary`, `estimate_verdict`, `estimate_table`, `scene_estimate_label`/`scene_estimate_view`, `estimate_disclaimer`, `refresh_estimate_versions`, `refresh_system_estimate`, `on_estimate_version_changed`, `run_system_estimate`, `run_scene_estimate`), `_scene_result` → автооценка сцены в `on_scene_analysis_finished` |
+| `scene_analysis.py` | §12 (B18): анализ сцены `.max` через `3dsmaxbatch.exe` + MAXScript-зонд (`loadMaxFile … quiet:true`, `SceneMissingPlugIns`), `build_probe_script`, `parse_probe_output`, `run_probe` (таймаут, снятие дерева процессов, консоль), `name_tokens`/`match_missing`, `installed_patches`, `resolve_max`, `analyze_scene`, `format_report`; без Qt |
+| `health_check.py` | §12: проверка работоспособности в запущенном Max — `CheckItem`/`CheckContext`/`CheckResult`, `max_processes`, `max_log_candidates`/`latest_max_log` (`…\Network\Max.log`), `build_context`, `collect_items`, `check_item`/`check_items` (загружен / не видно / файлы на месте / нужна визуальная проверка / файлы не найдены), `summary_line`, `format_report`; без Qt |
+| `environment_scan.py` | §11 (B19): `classify`/`RULES` (вендор + тип + продукт), `max_years`, `EnvComponent`, `_Collector`, `read_uninstall_entries`, `VENDOR_DIRS`, `package_roots`, `scan_environment`, `summary`/`summary_line`, `format_report`/`to_json`/`write_report`; без Qt |
+
+§13 — детали модуля: `system_estimate.py` — `DISCLAIMER` («оценка, не гарантия»), `VERDICT_*`/
+`LEVEL_*`/`LOAD_*`, `SCENE_RAM_GB` (8/16/32 ГБ), `SCENE_NODES_MODERATE` = 20 000,
+`SCENE_NODES_HEAVY` = 150 000, `HEAVY_CLASS_RULES` (V-Ray, Corona, Arnold, Redshift, Octane,
+FStorm, tyFlow, Forest Pack, Chaos Scatter, Phoenix FD, FumeFX, Krakatoa, Bifrost, Hair/Fur,
+Cloth, частицы, Substance), `VIRTUAL_GPU_KEYWORDS`, `GPU_CLASS_KEY`, `CPU_NAME_KEY`,
+`REQUIREMENTS_FILE`; `collect_system(gpu_entries=, disks=, memory=)`, `read_gpu_registry`
+(ключ `…\Class\{4d36e968-…}\000N`: `DriverDesc`, `HardwareInformation.qwMemorySize`,
+`HardwareInformation.MemorySize`), `gpus_from_entries`, `estimate_for_max(version, system=,
+requirements=)` (год, `3ds Max 2024`, внутренний `26.0`; нет версии → unknown),
+`estimate_for_scene(scene_info, system=)` (`SceneAnalysisResult` или словарь; нет анализа /
+ошибка / timeout / пустая сцена / RAM 0 → «недостаточно данных»), `heavy_subsystems`,
+`format_system_estimate`/`format_scene_estimate`. `system_requirements.json` — schema 1,
+`evidence: по документации`, `checked_note` (autodesk.com 403, web.archive.org 429 — онлайн-сверка
+не выполнена), версии 2014/2021/2022/2023/2024, `cores_evidence: "оценка"`. Факт машины:
+Windows 10 19045, i7-14700KF (20 ядер / 28 потоков), 63.8 ГБ RAM, RTX 4080 SUPER 16 ГБ, диски
+C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет данных.
+
+## §10 проверка §12 (ужата в живом файле; перенесено 17.12.2026, задача §13)
+
+Дословно из `project-map.md` §10 перед сокращением до лимита 12 КБ:
+
+6. §12: `py -3 -c "import scene_analysis as sa, health_check as hc; print(sa.STATUS_LABELS['ok'], len(hc.STATUS_LABELS))"`
+   → `анализ выполнен 5`; `py -3 -c "import health_check as hc; print(hc.max_processes())"` —
+   запущенный Max (`[]` — не запущен); в окне — вкладки «🎬 Анализ сцены» (выбрать `.max` →
+   «Проверить сцену»; нужна пакетная лицензия Max) и «🩺 Проверка работоспособности» (запустить
+   Max → «Выбрать все» → «Проверить отмеченные»). На машине Заказчика анализ сцены упирается в
+   лицензию: Max 2022 — `License Error … NOT_CHECKED_OUT`, Max 2024 — таймаут (см.
+   `requirements-audit.md` §5.14).
+

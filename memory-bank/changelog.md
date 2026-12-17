@@ -15,6 +15,52 @@
 
 ## Записи
 
+## 17.12.2026 — §13: оценка системы под 3ds Max и под сцену (B20 закрыта)
+
+* **Аудит источников железа (только чтение).** (A) только `platform`/`psutil` — без GPU → отказ;
+  (B) WMI `Win32_VideoController` через PowerShell → медленно и внешний процесс; (C) **реестр
+  Windows (`winreg`, stdlib) + `psutil` + `platform`** — **выбран**; (D) DXGI через `ctypes` →
+  сложный COM. Марка CPU — `ProcessorNameString`; видеокарты —
+  `…\Control\Class\{4d36e968-…}\000N`: `DriverDesc` + `HardwareInformation.qwMemorySize` (старый
+  `MemorySize` — REG_DWORD, у ≥ 2 ГБ переполнен — не используется). Виртуальные адаптеры (RDP,
+  зеркала, Basic Display, VMware/Parsec/AnyDesk/Citrix…) отсеиваются по имени; дубли схлопываются.
+* **Факт на машине (17.12.2026):** Windows 10 (10.0.19045) 64-bit, Intel Core i7-14700KF
+  (20 ядер / 28 потоков), RAM 63.8 ГБ, NVIDIA GeForce RTX 4080 SUPER 16.0 ГБ VRAM (+ 4 виртуальных
+  адаптера — отсеяны), диски C: 573.5/953.2 ГБ, D: 174.9/465.8, E: 432.3/1862.9.
+* `system_requirements.json` (новый, schema 1): требования Autodesk для 2014, 2021, 2022, 2023,
+  2024 — ОС (сборка), RAM/рекомендуемая, CPU-порог (пометка `cores_evidence: "оценка"` — Autodesk
+  число ядер не задаёт), GPU/VRAM/DirectX, диск; у каждой версии `source` и `evidence:
+  документация`; общая пометка `checked_note` — онлайн-сверка не выполнена (autodesk.com 403,
+  web.archive.org 429). Версии 2020 и 2025+ не добавлялись — «нет данных», без выдумок.
+* `system_estimate.py` (новый, 963 стр., без Qt): `SystemInfo`/`GpuInfo`/`DiskInfo`,
+  `collect_system` (подмены `gpu_entries`/`disks`/`memory`), `is_virtual_gpu`, `read_gpu_registry`,
+  `gpus_from_entries`, `load_requirements`/`available_versions`/`requirements_for`,
+  `estimate_for_max(version)` → `SystemEstimate` (потянет / на пределе / не потянет / нет данных;
+  детали по ОС, RAM, CPU, GPU, диску «что / требуется / есть / оценка / примечание»; понимает `26.0`),
+  `estimate_for_scene(scene_info)` → `SceneEstimate` (класс нагрузки по узлам 20 000/150 000 и
+  тяжёлым подсистемам в именах классов; ориентир RAM 8/16/32 ГБ; нет анализа/ошибка/пустая сцена →
+  «недостаточно данных»), `heavy_subsystems`, `format_system_estimate`, `format_scene_estimate`;
+  оговорка «оценка, не гарантия» (`DISCLAIMER`) в каждом результате.
+* `main.pyw` (1413 → 1582 стр.): пятая вкладка «🖥 Оценка системы» — строка железа, «🎯 Версия
+  3ds Max» (установленные + справочник, подписи «(установлена)»/«(справочник)»), «🔄 Обновить
+  железо» (`refresh_system_estimate`), «🧮 Оценить систему» (`run_system_estimate`, пересчёт при
+  смене версии), вердикт и таблица 5 колонок «Параметр / Требуется / Есть / Оценка / Примечание»,
+  блок «🎬 Оценка сцены» (`run_scene_estimate`, автообновление после анализа сцены), оговорка
+  «оценка, не гарантия»; прежние 4 вкладки не менялись; справка — новый раздел.
+* **Вердикты на машине Заказчика:** 2024 — потянет, 2022 — потянет, 2014 — потянет; 2020 — нет
+  данных (версии нет в справочнике).
+* Проверено: headless `test\_check13.py` — **145/145** (справочник, GPU-разбор, `collect_system`
+  реальный и с подменами, вердикты ok/tight/low/unknown по каждому параметру, нет версии → «нет
+  данных», оценки сцены: нет анализа / ошибка / timeout / пустая / лёгкая / средняя / тяжёлая /
+  RAM 0 / недостающие плагины, отчёты, справочник не изменён, Qt не импортирован); smoke UI
+  offscreen `test\_smoke13.py` — **48/48** (5 вкладок, список версий, реальное железо, сценарии
+  «потянет/на пределе/не потянет/нет данных», «Обновить железо», автооценка сцены после анализа,
+  справка и «О программе», `APP_VERSION` = 1.0). Временные файлы удалены.
+* Память: `requirements-audit.md` §5.15 + §2 (треб. 7 — закрыто); `backlog.md` — B20 закрыта
+  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§11 (дословно, лимит 12 КБ);
+  `project-map.md` — `system_estimate.py`, `system_requirements.json`, вкладка, проверки.
+  Git: коммит §13; `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 17.12.2026 — §12: анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)
 
 * **Аудит анализа сцены (варианты).** (A) офлайн-разбор `.max` — OLE-контейнер, имён DLL и
@@ -56,60 +102,9 @@
   `project-map.md` — `scene_analysis.py`, `health_check.py`, вкладки. Git: коммит §12;
   `old\`, `test\` в коммит не попали; `git status` чистый.
 
-## 17.12.2026 — §11: окружение 3ds Max — рендеры, плагины, мосты, софт, патчи (B19 закрыта)
-
-* **Аудит источников (только чтение, 17.12.2026, машина Заказчика):** реестр `Uninstall`
-  (HKLM + WOW6432Node, 599 записей) — `DisplayName`/`DisplayVersion`/`InstallLocation`,
-  оттуда видны V-Ray 2014/2022/2024, Chaos Vantage, Scatter, Cosmos, License Server,
-  Unified Login, MAXtoA 2022/2024, Substance 3D for 3ds Max 2022, Curlipse, Relink Bitmaps,
-  nPower, ColorCorrect, Megarender, SP5/SP6; папки вендоров (`Program Files\Chaos Group\V-Ray\
-  3ds Max 20XX`, `…\Scatter`, `Chaos\Vantage`, `VRLService`, `UnifiedLogin`, `Lightmap`,
-  `Adobe Substance 3D Painter`); `ApplicationPlugins` (16 в `ProgramData` + 1 в `%APPDATA%`,
-  `PackageContents.xml` → имя/`AppVersion`/`SeriesMin`/`SeriesMax`). Варианты: (A) только
-  реестр — теряет версии Max и пакеты без записи; (B) только файловая система — без версий;
-  (C) **гибрид реестр + папки вендоров + ApplicationPlugins** — выбран; (D) WMI
-  `Win32_Product`/PowerShell — медленно, `Win32_Product` трогает MSI, отказ.
-* `environment_scan.py` (новый, 684 стр., без Qt): `classify(text) -> Match|None` — таблица
-  правил `RULES` (вендор + тип + продукт: рендеры V-Ray/Corona/Vantage/MAXtoA/Redshift/
-  Octane/FStorm, плагины Scatter/Phoenix/CivilView/Retopology/Advanced Modeling/Scene
-  Converter/Curlipse/Relink Bitmaps/nPower/Polygon Cruncher/ColorCorrect, мосты Cosmos/
-  Substance/Quixel/HDR Light Studio/DirectConnect/Revit/Inventor, софт Chaos License Server/
-  Unified Login/Backburner/Deadline/Megarender; патчи — `SP5`, `Service Pack`, `Hotfix`,
-  `Update N` при упоминании 3ds Max), `BASE_MAX_RE` отсеивает саму 3ds Max, посторонний софт
-  (`MAX`-мессенджер, Photoshop, Adobe Bridge, Maya, Cinema 4D, Seagull License Server) не
-  попадает; `EnvComponent` (`name/vendor/kind/versions/max_versions/paths/sources/
-  display_names`, свойства `kind_label/version/max_version/path/source`), `_Collector` —
-  один продукт = одна строка, версии/пути/источники объединяются; `read_uninstall_entries`,
-  `VENDOR_DIRS`, `package_roots`/`_scan_packages`, `scan_environment(entries, env,
-  package_roots_override, vendor_dirs, log)` — подмена источников для тестов;
-  `summary`/`summary_line`, `format_report` (txt), `to_json`, `write_report(path, fmt)`.
-  Путь `DisplayIcon\…\uninstall` не берётся; ошибки доступа/битый манифест скан не роняют.
-* `main.pyw` (1037 → 1143 стр.): `QTabWidget` — вкладка «📦 Скрипты» (всё как было) и вкладка
-  «🌍 Окружение Max»: `env_summary`, таблица `env_table` (7 колонок: Имя/Тип/Вендор/Версия/
-  3ds Max/Путь/Источник), «🔄 Обновить окружение» (`refresh_environment_table`),
-  «💾 Экспорт отчёта (txt/json)» (`export_environment_report` — `QFileDialog`, расширение по
-  фильтру, ошибка записи → предупреждение и строка в «Журнал»); справка — раздел про вкладку.
-* **Факт на машине (17.12.2026):** 28 компонентов (рендер 3, плагин 11, мост 7, софт 5,
-  патч 2) — V-Ray (4.10.02 / 6.10.06, 2014/2022/2024), Chaos Vantage 2.7.0, MAXtoA (Arnold)
-  5.0.0.93 (2022) + 5.6.2.0 (2024), Chaos Scatter 2.6.0, CivilView, Advanced Modeling Tools,
-  Retopology Tools, Curlipse (2014–2024), HDR Light Studio, Substance 3D for 3ds Max 2022 +
-  Painter 9.1.2, Chaos Cosmos, License Server 6.2.0, Unified Login, Backburner, DirectConnect/
-  Revit/Inventor, Megarender, Populate Data, Relink Bitmaps, nPower, Polygon Cruncher,
-  ColorCorrect, 3ds Max 2014 SP5/SP6. Не покрыто: вендоры вне `RULES` (напр. Redshift/Octane/
-  Forest Pack/Ornatrix — правила есть, на машине их нет; чужой вендор без правила — не
-  показывается), `.py` в Max (B27) и расширения плагинов (B28) — не трогались.
-* Память: `requirements-audit.md` §5.13 + §2 (треб. 6 — закрыто); `backlog.md` — B19 закрыта
-  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§9 (дословно, лимит 12 КБ);
-  `project-map.md` — `environment_scan.py`, вкладки, строки → `project-map_arch.md`.
-* Проверено: headless `test\_check11.py` — **106/106** (классификация 28+13 положительных и
-  18 отрицательных, `max_years`, temp-дерево: рендер/патч/пакет/битый манифест/пустой случай/
-  файл вместо папки, «скан только читает», отчёты txt/json, живой скан 28, без Qt); smoke UI
-  offscreen `test\_smoke11.py` — **58/58** (вкладки, 7 колонок, обновление, экспорт json/txt/
-  без расширения/отмена/ошибка записи, справка и «О программе», все прежние виджеты, установка
-  `.ms` и реестр работают, `APP_VERSION` = 1.0). Временные файлы удалены.
-* Git: коммит §11; `old\`, `test\` в коммит не попали; `git status` чистый.
-
-> В `changelog_arch.md` перенесены дословно: «16.12.2026 — §7: контракт `Installer`,
+> В `changelog_arch.md` перенесены дословно: «17.12.2026 — §11: окружение 3ds Max —
+> рендеры, плагины, мосты, софт, патчи (B19 закрыта)» (§13 — лимит 12 КБ);
+> «16.12.2026 — §7: контракт `Installer`,
 > перенос обработчиков, B22 и B24» и «16.12.2026 — §6: детект всех версий 3ds Max,
 > «Закрыть», единый термин «скрипты», аудит `main.pyw`» (§9 — лимит 12 КБ);
 > «16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17),

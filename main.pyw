@@ -98,6 +98,9 @@ import scene_analysis
 # --- Проверка работоспособности в запущенном Max (§12): процесс, лог, файлы — `health_check.py` ---
 import health_check
 
+# --- Оценка системы под версию 3ds Max и под сцену .max (§13, B20): железо + справочник требований ---
+import system_estimate
+
 # Колонки таблицы «Окружение Max» (§11, B19)
 ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "Путь", "Источник"]
 
@@ -106,6 +109,9 @@ SCENE_COLUMNS = ["Плагин / файл", "Класс", "Класс (ID)", "С
 
 # Колонки таблицы «Проверка работоспособности» (§12): 0 — флажок выбора
 HEALTH_COLUMNS = ["", "Имя", "Тип", "3ds Max", "Файлы", "Статус", "Примечание"]
+
+# Колонки таблицы «Оценка системы» (§13, B20): что требуется / что есть / вердикт
+ESTIMATE_COLUMNS = ["Параметр", "Требуется", "Есть", "Оценка", "Примечание"]
 
 # Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
 ORIGIN_OWN_LABEL = "установлено программой"
@@ -514,6 +520,20 @@ def help_text() -> str:
         "  • это обратная сторона блокировки установки: установка и удаление требуют закрытого Max,",
         "    а проверка — запущенного; автоматическая техпроверка после установки остаётся как была.",
         "",
+        "Вкладка «Оценка системы» (потянет ли компьютер 3ds Max; это оценка, не гарантия):",
+        "  • железо читается только на чтение: ОС и сборка, RAM, CPU (ядра/потоки), видеокарта",
+        "    (реестр Windows: модель и VRAM; виртуальные адаптеры RDP/зеркал отбрасываются),",
+        "    свободное место на дисках; кнопка «Обновить железо» перечитывает данные;",
+        "  • «Версия 3ds Max» → «Оценить систему»: вердикт «потянет / на пределе / не потянет /",
+        "    нет данных» и таблица «Параметр / Требуется / Есть / Оценка / Примечание»;",
+        "  • требования — справочник system_requirements.json (документация Autodesk по версиям;",
+        "    онлайн-сверка не выполнялась — пометка «по документации»); версии нет в справочнике —",
+        "    честно «нет данных»; порог по числу ядер CPU — оценка (Autodesk число ядер не задаёт);",
+        "  • «Оценить сцену» — по последнему результату вкладки «Анализ сцены» (узлы, классы",
+        "    объектов, недостающие плагины): класс нагрузки (лёгкая / средняя / тяжёлая) и ориентир",
+        "    по оперативной памяти; анализа сцены нет — «недостаточно данных»; это эвристика, а не",
+        "    замер потребления памяти.",
+        "",
         "Проверка совместимости (предупреждение, не запрет):",
         "  • у пакета читается PackageContents.xml (SeriesMin/SeriesMax) и сравнивается",
         "    с выбранной версией 3ds Max;",
@@ -623,9 +643,12 @@ class MainWindow(QMainWindow):
         self.resize(1100, 900)
         self.setup_ui()
         self.load_versions()
+        self.refresh_estimate_versions()      # §13 (B20): список версий для «Оценки системы»
         self.refresh_installed_table()
         self.refresh_environment_table()      # §11 (B19): вкладка «Окружение Max»
         self.refresh_health_table()           # §12: вкладка «Проверка работоспособности»
+        self.refresh_system_estimate()        # §13 (B20): железо для вкладки «Оценка системы»
+        self.run_system_estimate(verbose=False)   # §13: сразу показать оценку выбранной версии
         self.timer = QTimer()
         self.timer.timeout.connect(self.check_max_state)
         self.timer.start(1000)
@@ -871,6 +894,76 @@ class MainWindow(QMainWindow):
         self._health_items: List[health_check.CheckItem] = []
         self._health_results: List[health_check.CheckResult] = []
 
+        # --- §13 (B20): вкладка «Оценка системы» — железо под версию Max и под сцену .max ---
+        self._system_info: Optional[system_estimate.SystemInfo] = None
+        self._system_estimate: Optional[system_estimate.SystemEstimate] = None
+        self._scene_estimate: Optional[system_estimate.SceneEstimate] = None
+        estimate_page = QWidget()
+        estimate_layout = QVBoxLayout(estimate_page)
+        self.system_summary = QLabel("🖥 Оценка системы: железо ещё не читалось")
+        self.system_summary.setWordWrap(True)
+        estimate_layout.addWidget(self.system_summary)
+
+        estimate_buttons = QHBoxLayout()
+        estimate_buttons.addWidget(QLabel("🎯 Версия 3ds Max:"))
+        self.estimate_version = QComboBox()
+        self.estimate_version.setToolTip(
+            "Версия 3ds Max для оценки: установленные на компьютере и версии из справочника")
+        self.estimate_version.currentIndexChanged.connect(self.on_estimate_version_changed)
+        estimate_buttons.addWidget(self.estimate_version)
+        self.btn_estimate_refresh = QPushButton("🔄 Обновить железо")
+        self.btn_estimate_refresh.setToolTip(
+            "Перечитать характеристики компьютера (ОС, RAM, CPU, GPU, диски) — только чтение")
+        self.btn_estimate_refresh.clicked.connect(
+            lambda: self.refresh_system_estimate(verbose=True))
+        estimate_buttons.addWidget(self.btn_estimate_refresh)
+        estimate_buttons.addStretch()
+        self.btn_estimate_run = QPushButton("🧮 Оценить систему")
+        self.btn_estimate_run.setToolTip(
+            "Сравнить компьютер со справочником системных требований Autodesk для выбранной версии")
+        self.btn_estimate_run.clicked.connect(lambda: self.run_system_estimate(verbose=True))
+        estimate_buttons.addWidget(self.btn_estimate_run)
+        estimate_layout.addLayout(estimate_buttons)
+
+        self.estimate_verdict = QLabel("Вердикт: —")
+        self.estimate_verdict.setStyleSheet("font-weight:bold;")
+        self.estimate_verdict.setWordWrap(True)
+        estimate_layout.addWidget(self.estimate_verdict)
+
+        self.estimate_table = QTableWidget()
+        self.estimate_table.setColumnCount(len(ESTIMATE_COLUMNS))
+        self.estimate_table.setHorizontalHeaderLabels(ESTIMATE_COLUMNS)
+        self.estimate_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.estimate_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.estimate_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        estimate_layout.addWidget(self.estimate_table)
+
+        estimate_layout.addWidget(QLabel(
+            "🎬 Оценка сцены .max (по последнему результату вкладки «Анализ сцены»):"))
+        scene_estimate_row = QHBoxLayout()
+        self.scene_estimate_label = QLabel("Сцена: анализ ещё не выполнялся")
+        self.scene_estimate_label.setWordWrap(True)
+        scene_estimate_row.addWidget(self.scene_estimate_label)
+        scene_estimate_row.addStretch()
+        self.btn_scene_estimate = QPushButton("🎬 Оценить сцену")
+        self.btn_scene_estimate.setToolTip(
+            "Оценить нагрузку сцены по последнему «Анализу сцены» и сравнить с железом")
+        self.btn_scene_estimate.clicked.connect(lambda: self.run_scene_estimate(verbose=True))
+        scene_estimate_row.addWidget(self.btn_scene_estimate)
+        estimate_layout.addLayout(scene_estimate_row)
+
+        self.scene_estimate_view = QTextEdit()
+        self.scene_estimate_view.setReadOnly(True)
+        self.scene_estimate_view.setMaximumHeight(140)
+        estimate_layout.addWidget(self.scene_estimate_view)
+
+        self.estimate_disclaimer = QLabel("ℹ️ " + system_estimate.DISCLAIMER)
+        self.estimate_disclaimer.setStyleSheet("color:#555;")
+        self.estimate_disclaimer.setWordWrap(True)
+        estimate_layout.addWidget(self.estimate_disclaimer)
+
+        self.tabs.addTab(estimate_page, "🖥 Оценка системы")
+
     def show_about(self):
         """Окно «О программе» (данные — из app_meta.py)."""
         dialog = build_about_dialog(self)
@@ -1047,6 +1140,7 @@ class MainWindow(QMainWindow):
         for line in scene_analysis.format_report(result).splitlines():
             if line.strip():
                 self.log_msg(line)
+        self.run_scene_estimate(verbose=False)   # §13 (B20): оценка сцены на вкладке «Оценка системы»
 
     def _fill_scene_table(self, result) -> None:
         """Таблица анализа сцены: что требует сцена, чего не хватает, что делать."""
@@ -1125,6 +1219,81 @@ class MainWindow(QMainWindow):
         self.health_summary.setText(health_check.summary_line(results))
         for line in health_check.format_report(results, context).splitlines():
             self.log_msg(line)
+
+    # --- §13 (B20): оценка системы — железо под версию 3ds Max и под сцену .max ---
+    def refresh_estimate_versions(self) -> None:
+        """Список версий для оценки: установленные Max + версии из справочника требований."""
+        current = self.estimate_version.currentData()
+        installed: List[str] = []
+        for version in MaxDetector.get_versions():
+            year = str(version.get("version") or "").strip()
+            if year and year not in installed:
+                installed.append(year)
+        years = sorted(set(installed) | set(system_estimate.available_versions()),
+                       key=lambda year: int(year) if year.isdigit() else 0, reverse=True)
+        self.estimate_version.blockSignals(True)
+        self.estimate_version.clear()
+        for year in years:
+            label = f"3ds Max {year}"
+            label += " (установлена)" if year in installed else " (справочник)"
+            self.estimate_version.addItem(label, userData=year)
+        if current in years:
+            self.estimate_version.setCurrentIndex(years.index(current))
+        self.estimate_version.blockSignals(False)
+
+    def refresh_system_estimate(self, verbose: bool = False) -> None:
+        """Перечитать железо (только чтение) и показать сводку в строке вкладки."""
+        try:
+            info = system_estimate.collect_system()
+        except Exception as error:              # чтение железа не должно ронять окно
+            self._system_info = None
+            self.system_summary.setText(
+                f"🖥 Оценка системы: не удалось прочитать железо — {error}")
+            return
+        self._system_info = info
+        self.system_summary.setText("🖥 " + info.summary_line())
+        if verbose:
+            self.log_msg("🖥 Железо перечитано: " + info.summary_line())
+
+    @Slot(int)
+    def on_estimate_version_changed(self, _index: int = -1) -> None:
+        """Смена версии в списке — сразу пересчитать оценку (без записи в журнал)."""
+        if self.estimate_version.currentData():
+            self.run_system_estimate(verbose=False)
+
+    def run_system_estimate(self, verbose: bool = True) -> None:
+        """Оценка системы для выбранной версии Max: вердикт + таблица «что / требуется / есть»."""
+        year = self.estimate_version.currentData()
+        if not year:
+            year = str(self.estimate_version.currentText()).strip()
+        if self._system_info is None:
+            self.refresh_system_estimate()
+        estimate = system_estimate.estimate_for_max(year, system=self._system_info)
+        self._system_estimate = estimate
+        self.estimate_verdict.setText(
+            f"Вердикт: {estimate.verdict_label} — {estimate.message} (оценка, не гарантия)")
+        self.estimate_table.setRowCount(len(estimate.details))
+        for row, detail in enumerate(estimate.details):
+            values = (detail.title, detail.required, detail.actual,
+                      detail.level_label, detail.note or "—")
+            for column, value in enumerate(values):
+                self.estimate_table.setItem(row, column, QTableWidgetItem(str(value)))
+        if verbose:
+            for line in system_estimate.format_system_estimate(estimate).splitlines():
+                self.log_msg(line)
+
+    def run_scene_estimate(self, verbose: bool = True) -> None:
+        """Оценка сцены .max по последнему результату «Анализа сцены» и железу компьютера."""
+        if self._system_info is None:
+            self.refresh_system_estimate()
+        estimate = system_estimate.estimate_for_scene(self._scene_result,
+                                                      system=self._system_info)
+        self._scene_estimate = estimate
+        self.scene_estimate_label.setText("🎬 " + estimate.summary_line())
+        self.scene_estimate_view.setPlainText("\n".join(estimate.detail_lines()))
+        if verbose:
+            for line in system_estimate.format_scene_estimate(estimate).splitlines():
+                self.log_msg(line)
 
     def delete_selected(self):
         """Полное удаление выбранного (§8): файлы, обёртки, Startup и запись реестра.

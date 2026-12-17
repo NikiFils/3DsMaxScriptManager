@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "title": "Системные требования Autodesk 3ds Max по версиям — справочник для оценки системы (§13, B20)",
+  "source": "Документация Autodesk: «System requirements for 3ds Max <год>» (статьи поддержки autodesk.com/support по версиям 3ds Max)",
+  "evidence": "по документации",
+  "checked_date": "17.12.2026",
+  "checked_note": "Числа перенесены из документации Autodesk по версиям. Онлайн-сверка 17.12.2026 не выполнена: autodesk.com отвечает HTTP 403, web.archive.org — HTTP 429. Поэтому пометка «по документации» (не «проверено»); нет версии в справочнике — программа честно пишет «нет данных». Порог по числу ядер CPU и запас диска — оценка (Autodesk число ядер не задаёт, а для диска называет только минимум).",
+  "evidence_labels": {
+    "документация": "по документации Autodesk",
+    "оценка": "оценка программы (документация не задаёт число)"
+  },
+  "versions": {
+    "2014": {
+      "evidence": "документация",
+      "source": "Autodesk — System requirements for 3ds Max 2014",
+      "os": {
+        "family": "windows",
+        "min_build": 7601,
+        "min_name": "Windows 7 SP1 (64-bit) или Windows 8 (64-bit)",
+        "note": "Только 64-bit сборка."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 4,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD (SSE2), рекомендуется многоядерный."
+      },
+      "ram_gb": {"min": 4, "recommended": 8},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": null,
+        "api": "DirectX 11",
+        "note": "Нужна видеокарта с DirectX 11 (Nitrous)."
+      },
+      "disk_gb": {"min": 5, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2021": {
+      "evidence": "документация",
+      "source": "Autodesk — System requirements for 3ds Max 2021",
+      "os": {
+        "family": "windows",
+        "min_build": 17763,
+        "min_name": "Windows 10 (1809) и новее, 64-bit",
+        "note": "Только 64-bit сборка."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD с SSE4.2; для рендера Arnold рекомендуется AVX2."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "Разрешение 1920x1080, 32-bit цвет."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2022": {
+      "evidence": "документация",
+      "source": "Autodesk — System requirements for 3ds Max 2022",
+      "os": {
+        "family": "windows",
+        "min_build": 18363,
+        "min_name": "Windows 10 (1909) и новее, 64-bit",
+        "note": "Только 64-bit сборка."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD с SSE4.2; для рендера Arnold рекомендуется AVX2."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "Разрешение 1920x1080, 32-bit цвет."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2023": {
+      "evidence": "документация",
+      "source": "Autodesk — System requirements for 3ds Max 2023",
+      "os": {
+        "family": "windows",
+        "min_build": 19044,
+        "min_name": "Windows 10 (21H2) и новее или Windows 11",
+        "note": "Только 64-bit сборка."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD с SSE4.2; для рендера Arnold рекомендуется AVX2."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "Разрешение 1920x1080, 32-bit цвет."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки."}
+    },
+    "2024": {
+      "evidence": "документация",
+      "source": "Autodesk — System requirements for 3ds Max 2024",
+      "os": {
+        "family": "windows",
+        "min_build": 19044,
+        "min_name": "Windows 10 (21H2) и новее или Windows 11",
+        "note": "Только 64-bit сборка."
+      },
+      "cpu": {
+        "min_cores": 2,
+        "recommended_cores": 8,
+        "cores_evidence": "оценка",
+        "note": "64-bit Intel/AMD с SSE4.2; для рендера Arnold рекомендуется AVX2."
+      },
+      "ram_gb": {"min": 8, "recommended": 16},
+      "gpu": {
+        "min_vram_gb": 1,
+        "recommended_vram_gb": 4,
+        "api": "DirectX 11",
+        "note": "Разрешение 1920x1080, 32-bit цвет."
+      },
+      "disk_gb": {"min": 10, "recommended": null, "note": "Свободное место для установки."}
+    }
+  }
+}

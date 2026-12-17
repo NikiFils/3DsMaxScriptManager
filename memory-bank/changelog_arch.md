@@ -205,3 +205,46 @@
 * Git: коммит §6; `old\`, `test\` в коммит не попали; `git status` чистый.
 
 > Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §9).
+
+## 16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17), техпроверка
+
+* `installers.py` (473 → 790 стр.): в контракт добавлен `uninstall(record, targets) -> Report`;
+  `InstallRecord` (старый `path` и новый `paths`); реализации `uninstall`: `MsInstaller`
+  (файл + `.mcr`-обёртка), `PyInstallerFile`, `McrInstaller`, `PluginInstaller`,
+  `MzpInstaller` (всё принесённое + Startup-лаунчеры `_AutoDeploy_*`), `UnknownInstaller` —
+  отказ; диспетчеры `uninstall_file`/`uninstall_record`. Защита: `allowed_uninstall_roots` /
+  `is_safe_uninstall_path` — удаление только внутри стандартных папок Max, корень Max
+  (`3dsmax.exe`) и чужие пути не трогаются. `MzpInstaller._deploy` пишет в `Report.dest` и
+  Startup-лаунчер (иначе `uninstall` его не найдёт).
+* `verify_install(report, target, registry_file)` — техпроверка без Max: файлы на месте/не
+  пусты/размер = исходнику, `.mcr`-обёртка, Startup-лаунчер `.mzp`, запись реестра; воркер
+  при провале даёт «❌ Ошибка: проверка не пройдена: <причины>» + строку в «Журнал».
+* `registry_store.py` (новый, 174 стр., без Qt): `load/save` (атомарно: tmp + `os.replace`),
+  `normalize_entry` (старый формат → `paths`/`origin`), `add(paths=...)`, `remove`,
+  `is_installed`, `remove_keys_for_paths`, `registry_paths`. B23: атомарность закрыта
+  (мьютекс/логи — нет).
+* `inventory.py` (новый, 366 стр., без Qt): скан стандартных папок Max (системные
+  `scripts/plugins/macroScripts`, пользовательские `scripts/usermacros/Scripts\Startup`,
+  легаси `<год>\<язык>`, пакеты `ApplicationPlugins`), стоковые `Macro_*.mcr` и `.ini/.log/.txt`
+  пропускаются; `origin` = own (путь в реестре или `_AutoDeploy_*`) / foreign; `remove_foreign`
+  — удаление «чужого» + поиск по имени + чистка устаревших записей реестра.
+* `main.pyw` (941 → 1013 стр.): реестр через `registry_store`; воркер пишет `paths=dest` и
+  вызывает `verify_install`; таблица «Установленные» — 6-я колонка «Источник» («установлено
+  программой» / «вне программы (вручную)»), «🔄 Обновить» пересканирует; `delete_selected` —
+  полное удаление, блокировка при запущенном Max, предупреждение для «чужого»; справка
+  обновлена; `import json` убран (не использовался).
+* Факт на машине: пользовательские `2014`, `2014 - 64bit`, `2022 - 64bit`, `2024`,
+  `2024 - 64bit` (+ легаси `2014\ENU`, `2024\ENU`); системные `3ds Max 2014/2022/2024`;
+  пакеты — `ProgramData\Autodesk\ApplicationPlugins` (16), `%APPDATA%\...\ApplicationPlugins`
+  (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` нет. Скан: 359 строк =
+  15 своих + 344 «вне программы» (макросы 238, плагины 45 + 7 папок, скрипты 1 + 32 папки,
+  Startup 3 + 1 папка, пакеты 17).
+* Память: `requirements-audit.md` §5.9; `backlog.md` (B17 закрыта → `backlog_arch.md`, B23 —
+  частично, B15 — до §9, заведена B27 в `backlog_frozen.md`); `changelog_arch.md` — +§5, §4;
+  `project-map.md` — новые модули, §9/§10.
+* Проверено: headless `test\_check8.py` (`py -3 -B`) — **130/130**; smoke UI offscreen
+  `test\_smoke8.py` — **28/28** (таблица 359 строк, справка, блокировка при Max,
+  `delete_selected`, `InstallWorker.run` с техпроверкой). Временные файлы удалены.
+* Git: коммит §8; `old\`, `test\` в коммит не попали; `git status` чистый.
+
+> Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §10).

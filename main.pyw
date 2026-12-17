@@ -1,7 +1,6 @@
 import os
 import sys
-import winreg
-import re
+import json
 import ctypes
 import atexit
 import importlib.util
@@ -121,6 +120,7 @@ LOG_FILE = LOG_DIR / "install_log.txt"
 DEBUG_LOG_FILE = LOG_DIR / "install_debug.log"
 ERROR_LOG_FILE = LOG_DIR / "error_log.txt"
 REGISTRY_FILE = DATA_DIR / "registry.json"
+SELECTED_VERSION_FILE = DATA_DIR / "version_selection.json"   # §10: выбранная версия Max
 
 # --- Логирование (§14: дописываем, не стираем; ротация по размеру — `log_manager`) ---
 def log_message(msg: str, level: str = "INFO"):
@@ -141,6 +141,31 @@ def start_log_session():
     log_manager.append_marker(LOG_FILE, f"НОВАЯ СЕССИЯ: {now}")
     log_manager.append_marker(DEBUG_LOG_FILE, f"НОВАЯ СЕССИЯ: {now}")
     log_manager.append_marker(ERROR_LOG_FILE, f"ERRORS: {now}")
+
+# --- §10 (B16): выбранная пользователем версия 3ds Max — сохраняется между запусками ---
+NO_MAX_MESSAGE = "❌ 3ds Max не найден — нажмите «Обновить список версий»"
+NO_MAX_DETAIL = ("3ds Max не обнаружен на этом компьютере.\n\n"
+                 "Проверьте, что 3ds Max установлен, и нажмите «Обновить список версий» "
+                 "(поиск идёт по реестру, списку установленных программ и дискам).")
+
+
+def load_selected_version() -> Dict[str, Any]:
+    """Сохранённый выбор версии Max (`version_selection.json`): `{version, path}` или `{}`."""
+    try:
+        data = json.loads(SELECTED_VERSION_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_selected_version(version: str, path: str) -> None:
+    """Записать выбор версии Max в `version_selection.json` (ошибка записи не роняет программу)."""
+    try:
+        SELECTED_VERSION_FILE.write_text(
+            json.dumps({"version": str(version), "path": str(path)}, ensure_ascii=False),
+            encoding="utf-8")
+    except OSError as error:
+        print(f"⚠️ Не удалось сохранить выбор версии: {error}", file=sys.stderr)
 
 # --- Работа с реестром установленных компонентов (§8: `registry_store`, атомарная запись) ---
 def get_registry() -> Dict[str, Any]:
@@ -175,8 +200,15 @@ def is_max_running() -> bool:
 def get_logical_drives():
     return max_detect.drives()
 
-# --- Детектор версий 3ds Max (§6: все версии, год из внутреннего номера, папка «- 64bit») ---
+# --- Детектор версий 3ds Max (§10, B16: универсальный детект — ядро без Qt `max_detect.py`,
+#     матрица «внутренний номер ↔ год ↔ битность ↔ пути» — `max_versions.py`) ---
 class MaxDetector:
+    """Версии 3ds Max на этом компьютере: любое количество, без хардкода годов.
+
+    §10 (B16): реестр (`Autodesk\\3dsMax`, `3dsMaxDesign`, `WOW6432Node`, `Uninstall`),
+    `MAX-n:409`, обход дисков (логируемый), пользовательские папки, 32/64-bit, локали,
+    пакеты `ApplicationPlugins` — всё в `max_detect.detect_versions`; здесь только кэш.
+    """
     _cache: Optional[List[Dict[str, Any]]] = None
     # §14 (B25): слова-ключи — по имени папки установки (не по всему пути), по границе слова
     EXCLUDE_KEYWORDS = max_detect.EXCLUDE_KEYWORDS
@@ -192,182 +224,27 @@ class MaxDetector:
     @classmethod
     def _to_year(cls, ver: str) -> str:
         """'26.0' → '2024' (внутренний номер), '2024' → '2024' (год), иначе — как есть."""
-        text = str(ver).strip()
-        if re.fullmatch(r"\d{4}", text):
-            return text
-        match = re.fullmatch(r"(\d+)(?:\.\d+)?", text)
-        if match and int(match.group(1)) >= 12:
-            return str(int(match.group(1)) + cls.INTERNAL_YEAR_OFFSET)
-        return text
+        return max_detect.internal_to_year(ver)
 
     @classmethod
     def _user_locale_dir(cls, ver: str) -> Tuple[Path, str]:
-        """Папка настроек пользователя: «<год> - 64bit» (2014+), иначе «<год>» (её и берём
-        самую свежую). Язык — из настоящих папок локалей (ENU, DEU, …); «ENU — копия» и
-        прочее отбрасывается, при нескольких локалях приоритет у ENU, иначе — самая свежая."""
-        autodesk_dir = Path(os.environ["LOCALAPPDATA"]) / "Autodesk" / "3dsMax"
-        candidates = [autodesk_dir / f"{ver} - 64bit", autodesk_dir / ver]
-        existing = [p for p in candidates if p.is_dir()]
-        with_ini = [p for p in existing if (p / "3dsmax.ini").is_file()]
-        user_base = (with_ini or existing or [candidates[1]])[0]
-
-        locales = []
-        if user_base.is_dir():
-            locales = [f for f in user_base.iterdir() if f.is_dir() and re.fullmatch(r"[A-Z]{3}", f.name)]
-        if locales:
-            enu = [f for f in locales if f.name == "ENU"]
-            user_locale = enu[0] if enu else max(locales, key=lambda p: p.stat().st_mtime)
-            language = user_locale.name
-        else:
-            user_locale = user_base / "ENU"
-            language = "ENU"
-        return user_locale, language
-
-    @classmethod
-    def _add_version_from_path(cls, max_root: Path, ver: str, versions: List[Dict], found_paths: set):
-        max_root = max_root.resolve()
-        str_path = str(max_root)
-        if str_path in found_paths:
-            return
-        if not cls._is_valid_max_root(max_root):
-            log_message(f"⏭️ Пропущена нестандартная установка: {max_root}")
-            return
-
-        ver = cls._to_year(ver)
-        scripts_system = max_root / "scripts"
-        plugins_system = max_root / "plugins"
-        user_locale, language = cls._user_locale_dir(ver)
-        usermacros = user_locale / "usermacros"
-        scripts_user = user_locale / "scripts"
-        startup = user_locale / "Scripts" / "Startup"
-
-        versions.append({
-            "version": ver,
-            "path": str_path,
-            "type": "system",
-            "scripts": scripts_system,
-            "plugins": plugins_system,
-            "usermacros": usermacros,
-            "scripts_user": scripts_user,
-            "startup": startup,
-            "root": max_root,
-            "language": language
-        })
-        found_paths.add(str_path)
-        log_message(f"✅ Найдена версия {ver}: {max_root}")
+        """Папка настроек пользователя и язык (§10: схемы путей — `max_detect.user_locale_dir`):
+        `<год> - 64bit` / `- 32bit` / `<год>` / `<внутренний>…`; локаль — три буквы, приоритет ENU."""
+        locale_dir, language, _bits = max_detect.user_locale_dir(cls._to_year(ver))
+        return locale_dir, language
 
     @classmethod
     def get_versions(cls, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        """§10 (B16): универсальный детект — `max_detect.detect_versions` (реестр `Autodesk\3dsMax`,
+        `3dsMaxDesign`, `WOW6432Node`, `Uninstall`, `MAX-n:409`, обход дисков, пользовательские
+        папки, 32/64-bit, локали, пакеты `ApplicationPlugins`; любое количество, новые сверху)."""
         if cls._cache is not None and not force_refresh:
             return cls._cache
+        cls._cache = max_detect.detect_versions(force_refresh=force_refresh,
+                                                log=log_message, log_error=log_error)
+        return cls._cache
 
-        versions = []
-        found_paths = set()
-
-        # 1. Реестр Autodesk\3dsMax
-        for reg_path in [r"SOFTWARE\Autodesk\3dsMax", r"SOFTWARE\WOW6432Node\Autodesk\3dsMax"]:
-            try:
-                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path)
-                num_subkeys = winreg.QueryInfoKey(key)[0]
-                for i in range(num_subkeys):
-                    ver = winreg.EnumKey(key, i)
-                    try:
-                        loc = None
-                        try:
-                            with winreg.OpenKey(key, f"{ver}\\Setup") as subkey:
-                                loc = winreg.QueryValueEx(subkey, "Location")[0]
-                        except FileNotFoundError:
-                            with winreg.OpenKey(key, ver) as ver_key:
-                                # 2014+: путь лежит значениями прямо в ключе версии (Location / Installdir)
-                                for value_name in ("Location", "Installdir"):
-                                    try:
-                                        loc = winreg.QueryValueEx(ver_key, value_name)[0]
-                                        break
-                                    except FileNotFoundError:
-                                        continue
-                                if not loc:
-                                    num_sub, _, _ = winreg.QueryInfoKey(ver_key)
-                                    for j in range(num_sub):
-                                        sub_name = winreg.EnumKey(ver_key, j)
-                                        if sub_name.startswith("MAX-"):
-                                            try:
-                                                with winreg.OpenKey(ver_key, sub_name) as sub:
-                                                    loc = winreg.QueryValueEx(sub, "Installdir")[0]
-                                                    break
-                                            except Exception:
-                                                continue
-                        if loc and os.path.exists(loc):
-                            cls._add_version_from_path(Path(loc), ver, versions, found_paths)
-                    except Exception as e:
-                        log_error(f"Ошибка чтения реестра для версии {ver}: {e}")
-            except Exception as e:
-                log_error(f"Ошибка открытия ключа реестра {reg_path}: {e}")
-
-        # 2. Uninstall
-        for uninst_path in [r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"]:
-            try:
-                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, uninst_path)
-                num = winreg.QueryInfoKey(key)[0]
-                for i in range(num):
-                    subkey_name = winreg.EnumKey(key, i)
-                    try:
-                        with winreg.OpenKey(key, subkey_name) as subkey:
-                            display_name = winreg.QueryValueEx(subkey, "DisplayName")[0]
-                            if "3ds Max" in display_name:
-                                # §14 (B25): слово-ключ — по границе слова в DisplayName, не подстрокой
-                                if max_detect.is_excluded_name(display_name):
-                                    continue
-                                loc = None
-                                try:
-                                    loc = winreg.QueryValueEx(subkey, "InstallLocation")[0]
-                                except:
-                                    try:
-                                        icon_path = winreg.QueryValueEx(subkey, "DisplayIcon")[0]
-                                        if icon_path:
-                                            loc = str(Path(icon_path).parent)
-                                    except:
-                                        pass
-                                if loc and os.path.exists(loc):
-                                    ver_match = re.search(r'(\d{4}(?:\.\d+)?)', display_name)
-                                    ver = ver_match.group(1) if ver_match else subkey_name
-                                    root = Path(loc)
-                                    # AdODIS пишет InstallLocation = «C:\Program Files\Autodesk»
-                                    # без папки версии — пробуем «<InstallLocation>\3ds Max <год>»
-                                    if not (root / "3dsmax.exe").exists() and ver.isdigit():
-                                        candidate = root / f"3ds Max {ver}"
-                                        if (candidate / "3dsmax.exe").exists():
-                                            root = candidate
-                                    cls._add_version_from_path(root, ver, versions, found_paths)
-                    except:
-                        continue
-            except Exception as e:
-                log_error(f"Ошибка сканирования Uninstall: {e}")
-
-        # 3. Поиск по папкам (§14, B25: только force_refresh / пустой список; что обошли — в лог)
-        if not versions or force_refresh:
-            search_roots = max_detect.search_roots(get_logical_drives())
-            for found_root, ver in max_detect.discover_roots(search_roots, log=log_message):
-                cls._add_version_from_path(found_root, ver, versions, found_paths)
-
-        # Удаление дубликатов
-        unique_versions = {}
-        for v in versions:
-            key = f"{v['version']}_{v['path']}"
-            if key not in unique_versions:
-                unique_versions[key] = v
-        versions = list(unique_versions.values())
-
-        def version_key(v):
-            parts = v['version'].split('.')
-            try:
-                return int(parts[0])
-            except:
-                return 0
-        versions.sort(key=version_key, reverse=True)
-
-        cls._cache = versions
-        return versions
+        # (удалено §10: реестр, Uninstall, обход дисков и удаление дубликатов — в `max_detect.detect_versions`)
 
 # --- Поток для установки (исправлено уведомление) ---
 class InstallWorker(QThread):
@@ -614,6 +491,9 @@ def help_text() -> str:
         "  • «Обновить» — обновить таблицу «Установленные скрипты» и повторно просканировать",
         "    стандартные папки 3ds Max;",
         "  • «Обновить список версий» — повторный поиск установленных версий 3ds Max;",
+        "  • версии 3ds Max определяются по реестру, списку установленных программ и обходу",
+        "    дисков: любое количество версий (старые до 2013 и новые, 32/64-bit, разные языки),",
+        "    список — новые сверху; выбранная версия запоминается;",
         "  • «Открыть папку скриптов» — открыть папку scripts выбранной версии;",
         "  • логи: %LOCALAPPDATA%\\AutoDeploy\\logs (install_log.txt, install_debug.log,",
         "    error_log.txt); реестр установок и DropToMax: %LOCALAPPDATA%\\AutoDeploy;",
@@ -710,6 +590,8 @@ class MainWindow(QMainWindow):
 
         row = QHBoxLayout()
         self.ver = QComboBox()
+        # §10: выбранная версия запоминается (между обновлениями списка и запусками программы)
+        self.ver.currentIndexChanged.connect(self._remember_version_selection)
         row.addWidget(QLabel("🎯 Версия 3ds Max:"))
         row.addWidget(self.ver)
         row.addStretch()
@@ -725,7 +607,7 @@ class MainWindow(QMainWindow):
 
         btn_row = QHBoxLayout()
         btn_scan = QPushButton("🔍 Обновить список версий")
-        btn_scan.clicked.connect(lambda: self.load_versions(force_refresh=True))
+        btn_scan.clicked.connect(lambda: self.load_versions(force_refresh=True, interactive=True))
         btn_row.addWidget(btn_scan)
         btn_folder = QPushButton("📁 Открыть папку скриптов")
         btn_folder.clicked.connect(self.open_folder)
@@ -957,17 +839,62 @@ class MainWindow(QMainWindow):
         max_ok = not (is_max_running() and self.chk_max.isChecked())
         self.btn_deploy.setEnabled(has_files and has_version and max_ok)
 
-    def load_versions(self, force_refresh: bool = False):
-        self.ver.clear()
-        vs = MaxDetector.get_versions(force_refresh)
-        if not vs:
-            self.ver.addItem("❌ 3ds Max не найден", userData=None)
-            QMessageBox.warning(self, "Не найдено", "Не удалось обнаружить установленный 3ds Max.\nУбедитесь, что он установлен.")
+    def _version_label(self, version: Dict[str, Any]) -> str:
+        """§10: подпись версии в комбобоксе — «3ds Max 2024 (ENU)», для 32-bit — «(DEU, 32-bit)»."""
+        label = f"3ds Max {version['version']} ({version.get('language', 'ENU')}"
+        if version.get("bits") == 32:
+            label += ", 32-bit"
+        return label + ")"
+
+    def _remember_version_selection(self, _index: int = -1) -> None:
+        """§10: запомнить выбор пользователя (`version_selection.json`)."""
+        data = self.ver.currentData()
+        if data:
+            save_selected_version(str(data.get("version", "")), str(data.get("path", "")))
+
+    @staticmethod
+    def _selection_index(versions: List[Dict[str, Any]], saved: Optional[Dict[str, Any]]) -> int:
+        """§10: индекс сохранённого выбора — сначала версия+путь, затем версия, иначе 0."""
+        if saved:
+            want_version = str(saved.get("version") or "")
+            want_path = str(saved.get("path") or "")
+            for index, version in enumerate(versions):
+                if (str(version.get("version")) == want_version
+                        and str(version.get("path")) == want_path):
+                    return index
+            for index, version in enumerate(versions):
+                if str(version.get("version")) == want_version:
+                    return index
+        return 0
+
+    def load_versions(self, force_refresh: bool = False, interactive: bool = False):
+        """§10 (B16): все найденные версии Max (новые сверху), выбор пользователя сохраняется.
+
+        `interactive=True` (кнопка «Обновить список версий») — при 0 версий показывается
+        поясняющее окно; при запуске программы — только строка в комбобоксе (без модального
+        окна до показа главного окна).
+        """
+        current = self.ver.currentData()
+        if current:
+            saved: Optional[Dict[str, Any]] = {"version": current.get("version", ""),
+                                               "path": current.get("path", "")}
         else:
-            for v in vs:
-                display = f"3ds Max {v['version']} ({v.get('language', 'ENU')})"
-                self.ver.addItem(display, userData=v)
-            self.ver.setCurrentIndex(0)
+            saved = load_selected_version() or None
+        self.ver.blockSignals(True)
+        self.ver.clear()
+        versions = MaxDetector.get_versions(force_refresh)
+        if not versions:
+            self.ver.addItem(NO_MAX_MESSAGE, userData=None)
+            self.log_msg("❌ 3ds Max не найден — установите 3ds Max и нажмите «Обновить список версий»")
+        else:
+            for version in versions:
+                self.ver.addItem(self._version_label(version), userData=version)
+            self.ver.setCurrentIndex(self._selection_index(versions, saved))
+        self.ver.blockSignals(False)
+        if versions:
+            self._remember_version_selection()
+        elif interactive:
+            QMessageBox.information(self, "3ds Max не найден", NO_MAX_DETAIL)
         self.update_deploy_button_state()
 
     def open_folder(self):

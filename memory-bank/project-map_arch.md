@@ -95,6 +95,26 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 проверка `PackageContents.xml` в `verify_install`. Новые модули (без Qt): `compat.py` (284 стр.)
 и `maxdrop.py` (92 стр.).
 
+§10 (B16; перенесено 17.12.2026, задача §10 — ужаты строки таблицы «Файлы»):
+
+* `main.pyw` — `MaxDetector.get_versions` → `max_detect.detect_versions` (кэш), `_add_version_from_path`
+  и старый разбор реестра/Uninstall удалены (`winreg`/`re` больше не импортируются);
+  `load_versions(force_refresh, interactive)`: все версии новые сверху, подпись 32-bit
+  (`3ds Max 2012 (DEU, 32-bit)`), выбор в `version_selection.json` (`load_selected_version`/
+  `save_selected_version`), 0 версий — `NO_MAX_MESSAGE` в комбобоксе + окно `NO_MAX_DETAIL` по кнопке,
+  `_selection_index`/`_remember_version_selection`/`_version_label`; справка — про универсальный детект.
+* `max_detect.py` — `detect_versions` (реестр `Autodesk\3dsMax`/`3dsMaxDesign`/`WOW6432Node`/`Uninstall`,
+  `MAX-n:409`, обход дисков, сортировка новые сверху), `registry_candidates`/`_autodesk_key_candidates`/
+  `_uninstall_candidates`, `pick_location` (значения ключа → подразделы, `MAX-*` первыми, заглушка
+  `[ACADVERTICALID]-…:[ACADLOCALEID]`), `user_locale_dir`, `user_subpaths` (`UI\usermacros`),
+  `build_version_entry` (+`bits`/`internal`/`source`), `app_plugin_packages`, `version_from_text`,
+  `root_version` (и `3ds Max 9`).
+* `max_versions.py` — `VersionInfo`/`KNOWN_VERSIONS` (9.0/9 … 29.0/2027), `internal_to_year`,
+  `year_to_internal`, `bits_for`, `bits_from_paths`/`bits_from_name`, `is_locale_dir_name`,
+  `LCID_LOCALES`/`locale_from_registry_subkey`, `user_folder_names`/`user_base_candidates`.
+* `inventory.py` — `locale_dir_of` (порядок `startup` → `scripts_user` → `usermacros`), скан
+  `usermacros` по фактическому пути из детекта (`target.usermacros`).
+
 ## §10 прежние пункты проверки (ужаты в живом файле; перенесено 16.12.2026, задача §9)
 
 * `py -3.14 main.pyw` — резерв (PySide6 6.11.2 + psutil 7.2.2), поведение то же.
@@ -142,4 +162,31 @@ Manager` и `Справка — 3ds Max Script Manager`, меню `['Справ�
 7. §9: «📂 Подготовить перетаскивание в Max» → `.ms/.mcr/.mzp` копируются в
    `%LOCALAPPDATA%\AutoDeploy\DropToMax` и папка открывается в Проводнике (эмуляции нет —
    `maxdrop.py`, аудит в `requirements-audit.md` §5.10).
+
+## §3 Структура папок (перенесено 17.12.2026, задача §10 — дерево до §10)
+
+```text
+3Ds Max Script Manager\      (наборы — вне проекта)
+├─ main.pyw                 точка входа, окна «О программе»/«Справка» (1100 стр.)
+├─ installers.py            контракт `Installer`, `HANDLERS`, `DluInstaller` (936 стр.)
+├─ compat.py                совместимость: манифест пакета, эвристика .ms/.mse (284 стр.)
+├─ maxdrop.py               drag-and-drop: папка DropToMax, без эмуляции (92 стр.)
+├─ registry_store.py        реестр `registry.json` (174 стр., §8)
+├─ inventory.py             скан папок Max + удаление «чужого» (366 стр., §8)
+├─ max_detect.py            §14 (B25): отсев по имени папки, обход дисков с логом (173 стр.)
+├─ single_instance.py       §14: лок одного экземпляра — мьютекс `CreateMutexW` (112 стр.)
+├─ log_manager.py           §14: логи — дописывание, ротация 1 МиБ × 3, `…\AutoDeploy\logs` (103)
+├─ app_meta.py              метаданные: APP_NAME / APP_TITLE / APP_AUTHOR / APP_VERSION
+├─ requirements.txt         PySide6>=6.6, psutil>=5.9 (§3)
+├─ .git\                    репозиторий (коммиты §3–§9)
+├─ .gitignore               секреты, артефакты, `old/`, `test/`, `GitHub/`, `.vscode/`, `*.pyc`
+├─ .clinerules\             `workflow.md` — правила Cline
+├─ templates\               образцы окон, 5 файлов (не рабочие)
+├─ _exchange\               task.md (только чтение), report.md (перезаписывает Cline)
+├─ memory-bank\             project-map, changelog, backlog (+ _arch / _frozen), requirements-audit.md
+├─ old\                     АРХИВ старых версий — только чтение
+├─ test\                    контент для теста (временные проверки удаляются)
+│  └─ _скрипты на тест\     4 файла (.ms/.mcr/.mzp) — только чтение
+└─ OUT\, GitHub\            пустые (не наполнять): сборка .exe и выкладка, в .gitignore
+```
 

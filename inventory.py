@@ -105,13 +105,17 @@ def _stat_info(item: Path) -> Tuple[bool, int, str]:
 
 
 def locale_dir_of(target: Target) -> Optional[Path]:
-    """Папка языковой локали пользователя (`…\\3dsMax\\2024 - 64bit\\ENU`)."""
-    if target.usermacros:
-        return Path(target.usermacros).parent
-    if target.scripts_user:
-        return Path(target.scripts_user).parent
+    """Папка языковой локали пользователя (`…\\3dsMax\\2024 - 64bit\\ENU`).
+
+    §10: порядок — `startup` → `scripts_user` → `usermacros`: у старых сборок `usermacros`
+    может лежать в `<язык>\\UI\\usermacros`, и `usermacros.parent` дал бы `…\\ENU\\UI`.
+    """
     if target.startup:
         return Path(target.startup).parent.parent
+    if target.scripts_user:
+        return Path(target.scripts_user).parent
+    if target.usermacros:
+        return Path(target.usermacros).parent
     return None
 
 
@@ -145,8 +149,10 @@ def target_locations(target: Target) -> List[Tuple[Path, str, bool]]:
     locale_dir = locale_dir_of(target)
     if locale_dir:
         startup = Path(target.startup) if target.startup else locale_dir / "Scripts" / "Startup"
+        # §10: `usermacros` — по фактическому пути из детекта (старые сборки — `UI\usermacros`)
+        macros_dir = Path(target.usermacros) if target.usermacros else locale_dir / "usermacros"
         locations.append((locale_dir / "scripts", "scripts", False))
-        locations.append((locale_dir / "usermacros", "usermacros", False))
+        locations.append((macros_dir, "usermacros", False))
         locations.append((startup, "startup", False))
     legacy = legacy_user_dir(target)
     if legacy and (not locale_dir or _norm(legacy) != _norm(locale_dir)):

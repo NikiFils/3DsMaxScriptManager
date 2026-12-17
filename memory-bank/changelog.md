@@ -15,6 +15,41 @@
 
 ## Записи
 
+## 17.12.2026 — §10: универсальный детект версий 3ds Max (B16 закрыта)
+
+* `max_versions.py` (новый, 251 стр., без Qt): **матрица соответствий** «внутренний номер ↔ год
+  ↔ битность ↔ пути» — `VersionInfo`/`KNOWN_VERSIONS` (9.0/9 … 29.0/2027; 16.0=2014, 24.0=2022,
+  26.0=2024 — «машина», 12.0–15.0/27.0/28.0 — «документация», остальные — «формула» +1998),
+  `internal_to_year`, `year_to_internal`, `bits_for`, `bits_from_paths`/`bits_from_name`,
+  `is_locale_dir_name` (3 буквы, регистр не важен; «ENU — копия» — нет), `LCID_LOCALES` +
+  `locale_from_registry_subkey` (`MAX-1:407` → DEU — до 2013 ключ включал код языка),
+  `user_folder_names`/`user_base_candidates` (`<год> - 64bit`, `- 32bit`, `<год>`, `<внутренний>`).
+* `max_detect.py` (173 → 640 стр.): `detect_versions` (реестр `Autodesk\3dsMax`,
+  `3dsMaxDesign`, `WOW6432Node`, `Uninstall`, `MAX-n:409`/заглушка `[ACADVERTICALID]…:…`,
+  обход дисков, сортировка новые сверху), `registry_candidates`, `pick_location`,
+  `user_locale_dir` (перебор схем по факту наличия, `3dsmax.ini`, локаль ENU/самая свежая,
+  фолбэк — язык из реестра), `user_subpaths` (`usermacros` у старых сборок — `UI\usermacros`),
+  `build_version_entry` (+`bits`, `internal`, `source`), `app_plugin_packages` (итог в журнал),
+  `root_version` (старые имена `3ds Max 9`), `version_from_text`; «нестандартные» без
+  `3dsmax.exe` — пропуск со строкой в журнале.
+* `main.pyw` (1110 → 1036 стр.): `MaxDetector` — тонкая обёртка с кэшем над
+  `max_detect.detect_versions` (`_add_version_from_path` и старый разбор реестра/Uninstall
+  удалены, `winreg`/`re` больше не импортируются); UI — `load_versions(force_refresh,
+  interactive)`: все версии новые сверху, подпись 32-bit (`3ds Max 2012 (DEU, 32-bit)`), выбор
+  сохраняется в `%LOCALAPPDATA%\AutoDeploy\version_selection.json` и переживает обновление
+  списка/перезапуск, при 0 версий — сообщение в комбобоксе и понятное окно (только по кнопке);
+  справка — про универсальный детект.
+* `inventory.py` (366 → 371 стр.): `locale_dir_of` — порядок `startup` → `scripts_user` →
+  `usermacros` (старые `UI\usermacros`), скан `usermacros` по фактическому пути из детекта.
+* Память: `requirements-audit.md` §5.12 (+ матрица); `backlog.md` — B16 закрыта (дословно в
+  `backlog_arch.md`); `changelog_arch.md` — +§8 (дословно, лимит 12 КБ); `project-map.md` —
+  `max_versions.py`, дерево папок → `project-map_arch.md` §3, проверки §10.
+* Проверено: headless `test\_check10.py` — **72/72** (матрица, `MAX-n:409` + LCID, temp-дерево
+  6/7 версий включая 32-bit/DEU/`3ds Max 9`/SDK/2009 без exe, сортировка, локали, пакеты,
+  живой детект 2024/2022/2014); smoke UI offscreen `test\_smoke10.py` — **20/20** (комбобокс,
+  сохранение и восстановление выбора, 0 версий, подписи, окна). Временные файлы удалены.
+* Git: коммит §10; `old\`, `test\` в коммит не попали; `git status` чистый.
+
 ## 17.12.2026 — §14: второй экземпляр, логи без усечения + ротация, B25, B26 (B23/B25/B26 закрыты)
 
 * `single_instance.py` (новый, 112 стр., без Qt): именованный мьютекс Windows `CreateMutexW`
@@ -75,47 +110,9 @@
   `SeriesMin/SeriesMax = 2024`). Временные файлы удалены.
 * Git: коммит §9; `old\`, `test\` в коммит не попали; `git status` чистый.
 
-## 16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17), техпроверка
-
-* `installers.py` (473 → 790 стр.): в контракт добавлен `uninstall(record, targets) -> Report`;
-  `InstallRecord` (старый `path` и новый `paths`); реализации `uninstall`: `MsInstaller`
-  (файл + `.mcr`-обёртка), `PyInstallerFile`, `McrInstaller`, `PluginInstaller`,
-  `MzpInstaller` (всё принесённое + Startup-лаунчеры `_AutoDeploy_*`), `UnknownInstaller` —
-  отказ; диспетчеры `uninstall_file`/`uninstall_record`. Защита: `allowed_uninstall_roots` /
-  `is_safe_uninstall_path` — удаление только внутри стандартных папок Max, корень Max
-  (`3dsmax.exe`) и чужие пути не трогаются. `MzpInstaller._deploy` пишет в `Report.dest` и
-  Startup-лаунчер (иначе `uninstall` его не найдёт).
-* `verify_install(report, target, registry_file)` — техпроверка без Max: файлы на месте/не
-  пусты/размер = исходнику, `.mcr`-обёртка, Startup-лаунчер `.mzp`, запись реестра; воркер
-  при провале даёт «❌ Ошибка: проверка не пройдена: <причины>» + строку в «Журнал».
-* `registry_store.py` (новый, 174 стр., без Qt): `load/save` (атомарно: tmp + `os.replace`),
-  `normalize_entry` (старый формат → `paths`/`origin`), `add(paths=...)`, `remove`,
-  `is_installed`, `remove_keys_for_paths`, `registry_paths`. B23: атомарность закрыта
-  (мьютекс/логи — нет).
-* `inventory.py` (новый, 366 стр., без Qt): скан стандартных папок Max (системные
-  `scripts/plugins/macroScripts`, пользовательские `scripts/usermacros/Scripts\Startup`,
-  легаси `<год>\<язык>`, пакеты `ApplicationPlugins`), стоковые `Macro_*.mcr` и `.ini/.log/.txt`
-  пропускаются; `origin` = own (путь в реестре или `_AutoDeploy_*`) / foreign; `remove_foreign`
-  — удаление «чужого» + поиск по имени + чистка устаревших записей реестра.
-* `main.pyw` (941 → 1013 стр.): реестр через `registry_store`; воркер пишет `paths=dest` и
-  вызывает `verify_install`; таблица «Установленные» — 6-я колонка «Источник» («установлено
-  программой» / «вне программы (вручную)»), «🔄 Обновить» пересканирует; `delete_selected` —
-  полное удаление, блокировка при запущенном Max, предупреждение для «чужого»; справка
-  обновлена; `import json` убран (не использовался).
-* Факт на машине: пользовательские `2014`, `2014 - 64bit`, `2022 - 64bit`, `2024`,
-  `2024 - 64bit` (+ легаси `2014\ENU`, `2024\ENU`); системные `3ds Max 2014/2022/2024`;
-  пакеты — `ProgramData\Autodesk\ApplicationPlugins` (16), `%APPDATA%\...\ApplicationPlugins`
-  (`Scene Converter`), `Program Files\Autodesk\ApplicationPlugins` нет. Скан: 359 строк =
-  15 своих + 344 «вне программы» (макросы 238, плагины 45 + 7 папок, скрипты 1 + 32 папки,
-  Startup 3 + 1 папка, пакеты 17).
-* Память: `requirements-audit.md` §5.9; `backlog.md` (B17 закрыта → `backlog_arch.md`, B23 —
-  частично, B15 — до §9, заведена B27 в `backlog_frozen.md`); `changelog_arch.md` — +§5, §4;
-  `project-map.md` — новые модули, §9/§10.
-* Проверено: headless `test\_check8.py` (`py -3 -B`) — **130/130**; smoke UI offscreen
-  `test\_smoke8.py` — **28/28** (таблица 359 строк, справка, блокировка при Max,
-  `delete_selected`, `InstallWorker.run` с техпроверкой). Временные файлы удалены.
-* Git: коммит §8; `old\`, `test\` в коммит не попали; `git status` чистый.
 
 > В `changelog_arch.md` перенесены дословно: «16.12.2026 — §7: контракт `Installer`,
 > перенос обработчиков, B22 и B24» и «16.12.2026 — §6: детект всех версий 3ds Max,
-> «Закрыть», единый термин «скрипты», аудит `main.pyw`» (§9 — лимит 12 КБ).
+> «Закрыть», единый термин «скрипты», аудит `main.pyw`» (§9 — лимит 12 КБ);
+> «16.12.2026 — §8: полное удаление, реестр (paths/origin, атомарность), скан (B17),
+> техпроверка» (§10 — лимит 12 КБ).

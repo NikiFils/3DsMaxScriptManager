@@ -80,7 +80,7 @@
 | `registry.json` | 118–151 | ключ `имя|версия`; поля `type`, `path`, `version`, `date`; `get_registry/save_registry/add_to_registry/remove_from_registry/is_already_installed` |
 | `is_max_running` | 154–162 | `psutil.process_iter(['name'])`: `startswith("3dsmax") and endswith(".exe")` — ловит и `3dsmax.exe`, и `3dsmaxbatch.exe` |
 | `get_logical_drives` | 165–171 | `kernel32.GetLogicalDrives()`; §14 — делегирует в `max_detect.drives` |
-| `MaxDetector` | 174–397 | `_is_valid_max_root`, `_to_year`, `_user_locale_dir`, `_add_version_from_path`, `get_versions(force_refresh)` + кэш `_cache` |
+| `MaxDetector` | 174–397 | `_is_valid_max_root`, `_to_year`, `_user_locale_dir`, `_add_version_from_path`, `get_versions(force_refresh)` + кэш `_cache`; §10 — обёртка над `max_detect.detect_versions`, см. §5.12 |
 | `InstallWorker(QThread)` | 399–624 | сигналы `progress/log/report/finished`; `_handle_mzp`, `run`, `_create_macro`, `_create_notification_script` |
 | Окна «О программе»/«Справка» | 627–704 | `about_text`, `help_text`, `InfoDialog` (кнопка «Закрыть» — §6), `build_about_dialog`, `build_help_dialog` |
 | `MainWindow` | 707–1030 | меню «Справка» (`F1`, «О программе»), drop-зона, очередь, `QComboBox` версий, «Установить», прогресс, «Отчёт установки», «Журнал», «Установленные скрипты», «Удалить выбранное», `QTimer` 1 с → `check_max_state`, `closeEvent` |
@@ -437,3 +437,44 @@ class Installer(Protocol):
   блокировка снята, тексты справки, освобождение лока). Временные файлы удалены.
 * **Не сделано / осталось:** скриншоты окон/новых элементов не делались (`screenshots\`);
   B28 (`.dlo/.dlr/.dle/.dla/.gup`) не трогалась; `APP_VERSION` не менялся (`1.0`).
+
+### 5.12 Универсальный детект версий 3ds Max — матрица и пути (§10, B16, 17.12.2026)
+
+* **Матрица (`max_versions.py`, новый, 251 стр., без Qt).** Не «список поддерживаемых лет», а таблица
+  соответствий: внутренний номер ↔ год ↔ битность ↔ основание (`evidence`). Покрытие (21 строка):
+  `9.0`→«9», `10.0`→2008, `11.0`→2009, `12.0`→2010, `13.0`→2011, `14.0`→2012, `15.0`→2013,
+  `16.0`→2014, …, `24.0`→2022, `25.0`→2023, `26.0`→2024, `27.0`→2025, `28.0`→2026, `29.0`→2027.
+  Основание: **машина** — 16.0/24.0/26.0 (проверено 17.12.2026); **документация Autodesk** — 9.0–15.0,
+  27.0, 28.0 (`maxVersion()`/ключи реестра; последняя 32-bit сборка — 2013; `MAX-1:409\Installdir`
+  с Max 9, до 2013 в имени ключа был код языка: `:409` ENU, `:407` DEU); **формула** (+1998 для
+  номеров ≥ 12) — 17.0–23.0, 25.0, 29.0 (фактом не проверялись). 32-bit: `bits=(32, 64)` до 2013,
+  `(64,)` с 2014. Пути: `user_folder_names` — `<год> - 64bit`, `<год> - 32bit`, `<год>`, затем
+  `<внутренний> - 64bit`…; `is_locale_dir_name` — три буквы, регистр не важен (у 2012 встречается
+  `enu`), «ENU — копия» — нет; `locale_from_registry_subkey` (`MAX-1:407` → DEU);
+  `bits_from_paths`/`bits_from_name`.
+* **Детект (`max_detect.py`, 173 → 642 стр., без Qt).** `detect_versions`: `registry_candidates`
+  (`Autodesk\3dsMax`, `3dsMaxDesign`, `WOW6432Node`, `Uninstall`) → `pick_location` (значения ключа →
+  подразделы, `MAX-*` первыми; читается и заглушка `[ACADVERTICALID]-…:[ACADLOCALEID]` — факт машины
+  у `24.0`) → `build_version_entry` (пути, `language`, `bits`, `internal`, `source`) → обход дисков
+  (`discover_roots`, если пусто/`force_refresh`) → сортировка новые сверху. `user_locale_dir` —
+  перебор кандидатов по факту наличия (`3dsmax.ini` — приоритет; на машине `2014/2022/2024 - 64bit`),
+  язык — ENU/самая свежая локаль/из реестра; `user_subpaths` — `usermacros` у старых сборок
+  `UI\usermacros`/`UI\MacroScripts`; `app_plugin_packages` — итог по `ApplicationPlugins` в журнал
+  (машина: `ProgramData` — 16, `%APPDATA%` — 1); `root_version` понимает `3ds Max 9`.
+  «Нестандартные» (нет `3dsmax.exe`: `3ds Max 2009` x86 и др.) — не установка: строка в журнале
+  `⏭️ Пропущена нестандартная установка (нет 3dsmax.exe)`. `MaxDetector` в `main.pyw` — тонкая
+  обёртка с кэшем; `_add_version_from_path` и старый разбор реестра/Uninstall удалены.
+* **UI (`main.pyw`, 1110 → 1037 стр.).** `load_versions(force_refresh, interactive)`: все версии
+  новые сверху, подпись `3ds Max 2014 (ENU)` / `3ds Max 2012 (DEU, 32-bit)`; выбор пользователя —
+  `%LOCALAPPDATA%\AutoDeploy\version_selection.json` (`load_selected_version`/`save_selected_version`),
+  сохраняется при обновлении списка и переживает перезапуск (сначала версия+путь, потом версия);
+  при 0 версий — `❌ 3ds Max не найден — нажмите «Обновить список версий»` в комбобоксе, кнопка
+  «Установить» выключена; модальное окно — только по кнопке (`interactive=True`), при старте его нет.
+* **`inventory.py` (366 → 372 стр.).** `locale_dir_of` — порядок `startup` → `scripts_user` →
+  `usermacros` (старые `UI\usermacros` не ломают папку локали); скан `usermacros` — по фактическому
+  пути из детекта (`target.usermacros`).
+* **Не проверено фактом (честно):** реальной установки Max до 2013 и 2025+ на машине нет —
+  старые/новые схемы покрыты документацией Autodesk и temp-деревом тестов; язык по `MAX-n:<LCID>` —
+  по документации («prior to 2013 the registry key included a language code»).
+* **Проверено:** headless `test\_check10.py` — **72/72**; smoke UI offscreen `test\_smoke10.py` —
+  **20/20**; живой детект — 2024/2022/2014 (ENU, 64-bit). Временные файлы удалены.

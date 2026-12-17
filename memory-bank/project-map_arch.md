@@ -365,3 +365,23 @@ C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет да�
    работоспособности, оценка системы, PyInstaller/gh/стартовый пакет).
 8. §18: `py -3 -B launcher.pyw --check` — таблица («Python 3.15.2 — есть», `PySide6`, `psutil`) + «ИТОГ: всё на месте»; `py -3 -B build_exe.py --dry-run --no-pause` — 2 цели + `--icon "<корень>\icon.ico"`; `main.pyw` — Python 3.15+ и зависимости до UAC (сообщение советует `3DSM_Launcher.exe`).
 9. §20: `build_exe.py --dry-run --no-pause` → 2 цели + `--icon "<корень>\GitHub\icon\icon.ico"`; `py -3 main.pyw` — 6 вкладок, общий журнал в сплиттере, футер с автором; в корне `icon.ico` нет.
+
+## §23: перенесено из `project-map.md` (лимит 12 КБ, дословно)
+
+### §5–9 `project-map.md` — текст до §23
+
+Дословно — `project-map_arch.md` §5–9 (`old\` — 16 файлов, только чтение, B04–B06;
+`test\_скрипты на тест\` — SHA-256; окна «О программе»/«Справка»; целевая платформа §8;
+замечания §9: `README.md` не было до §19+§17, `_exchange\task.md` — только чтение,
+`.mzp` — только метаданные, `.env` пакета не выводился).
+
+### §2 `project-map.md` — строки «Сборка `.exe`» / «Иконка» / «README» (дословно)
+
+| Сборка `.exe` | §16–§20: `build_exe.py` + `build.bat` → `OUT\3Ds_Max_Script_Manager.exe` и `OUT\3DSM_Launcher.exe` (из `launcher.pyw`), иконка `GitHub\icon\icon.ico` (§20); `--dry-run` — 2 цели; PyInstaller 6.22.3; §19 — собрано: 48 591 419 Б и 13 032 048 Б, лог `OUT\build.log` (16 788 Б) |
+| Иконка | `GitHub\icon\icon.ico` — единственное место (§20; в корне нет; в git — через исключение `.gitignore`) |
+| README | `README.md` (§19+§17): описание, 6 вкладок, запуск/сборка, структура, «© 2026 NikiFils. All rights reserved.» (открытой лицензии нет) |
+
+### §10, п. 10 `project-map.md` — проверки §19+§17 (дословно)
+
+10. §19+§17: `OUT\3Ds_Max_Script_Manager.exe` и `OUT\3DSM_Launcher.exe` на месте (`OUT\build.log`); `3DSM_Launcher.exe --version` / `--check` / `--help` — rc 0 (вывод — в `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`: Python 3.15.2, PySide6, psutil — «есть», «ИТОГ: всё на месте»); `git remote -v` → `origin` GitHub, `git status --short` — пусто; `gh release view v1.0` — два ассета `.exe`; `system_requirements.json` внутри `.exe` (sha256 = исходник), `_MEIPASS` найден, иконка-ресурс у обоих.
+

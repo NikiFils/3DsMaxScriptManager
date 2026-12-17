@@ -11,6 +11,10 @@
 пакет ставится целиком в `ApplicationPlugins` (ProgramData → Program Files → %APPDATA%
 по доступности), иначе — в `plugins` выбранной версии Max.
 
+§23 (B28): к тем же расширениям добавлены `.dlo/.dlr/.dle/.dla/.gup` (плагины MAXtoA,
+CivilView, V-Ray; `.gup` — GUP-плагины Max) — обработка та же: пакет с `PackageContents.xml`
+→ `ApplicationPlugins`, иначе — `plugins`.
+
 §8: `InstallRecord` (запись реестра в едином виде), `uninstall_file`/`uninstall_record`
 (удаление «своего»: файлы, `.mcr`-обёртка, Startup-лаунчеры) и `verify_install`
 (техническая проверка после установки без 3ds Max). Удаление — только внутри
@@ -462,7 +466,7 @@ class PluginInstaller(Installer):
         return super().uninstall(record, targets)
 
 
-# --- ПЛАГИНЫ .dlu/.dlt/.flt и пакеты ApplicationPlugins (§9, B15) ---
+# --- ПЛАГИНЫ .dlu/.dlt/.flt и пакеты ApplicationPlugins (§9, B15; §23, B28: + .dlo/.dlr/.dle/.dla/.gup) ---
 
 def package_install_roots(target: Optional[Target] = None) -> List[Tuple[Path, str]]:
     """Куда можно поставить пакет `ApplicationPlugins` — в порядке предпочтения.
@@ -509,8 +513,12 @@ def choose_package_root(target: Optional[Target] = None,
 
 
 class DluInstaller(Installer):
-    """`.dlu`, `.dlt`, `.flt` из 3ds Max: пакет с `PackageContents.xml` → `ApplicationPlugins`,
-    иначе — `plugins` выбранной версии Max (§9, B15).
+    """Плагины 3ds Max (`.dlu`, `.dlt`, `.flt` — §9; `.dlo`, `.dlr`, `.dle`, `.dla`, `.gup` —
+    §23, B28): пакет с `PackageContents.xml` → `ApplicationPlugins`, иначе — `plugins`
+    выбранной версии Max (§9, B15).
+
+    `.gup` — GUP-плагины (Global Utility Plugins) 3ds Max, `.dlo/.dlr/.dle/.dla` — плагины
+    MAXtoA, CivilView, V-Ray и т.п.: по обработке ничем не отличаются от `.dlu/.dlt/.flt`.
 
     Пакет определяется по `PackageContents.xml` в папке файла или выше (до 3 уровней:
     `…\\<Пакет>\\Contents\\plugins\\x.dlu` → `…\\<Пакет>\\PackageContents.xml`).
@@ -518,7 +526,8 @@ class DluInstaller(Installer):
     """
     name = "DluInstaller"
     kind = "PLUGIN"
-    EXTENSIONS = (".dlu", ".dlt", ".flt")
+    # §23 (B28): .dlo/.dlr/.dle/.dla/.gup — те же плагины Max, что .dlu/.dlt/.flt
+    EXTENSIONS = (".dlu", ".dlt", ".flt", ".dlo", ".dlr", ".dle", ".dla", ".gup")
 
     def can_handle(self, file: Path) -> float:
         if file.suffix.lower() not in self.EXTENSIONS:
@@ -791,7 +800,7 @@ PY = PyInstallerFile()
 MCR = McrInstaller()
 MZP = MzpInstaller()
 PLUGIN = PluginInstaller()
-# §9: `.dlu/.dlt/.flt` — плагин в `plugins` или пакет в `ApplicationPlugins`
+# §9 + §23: `.dlu/.dlt/.flt/.dlo/.dlr/.dle/.dla/.gup` — плагин в `plugins` или пакет в `ApplicationPlugins`
 DLU = DluInstaller()
 
 # Порядок = приоритет при равной уверенности
@@ -863,7 +872,7 @@ def _uninstall_handler_for(record: InstallRecord) -> Installer:
         return MCR
     if suffix in PluginInstaller.EXTENSIONS:
         return PLUGIN
-    if suffix in DluInstaller.EXTENSIONS:  # §9: .dlu/.dlt/.flt
+    if suffix in DluInstaller.EXTENSIONS:  # §9 + §23: .dlu/.dlt/.flt/.dlo/.dlr/.dle/.dla/.gup
         return DLU
     return UNKNOWN
 

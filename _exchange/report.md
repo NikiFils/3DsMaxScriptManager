@@ -1,112 +1,112 @@
-# Отчёт §19+§17 — сборка `.exe` в `OUT\` и выкладка на GitHub (B29, B30)
+# Отчёт §23 — B28 (`.dlo/.dlr/.dle/.dla/.gup`), скриншоты окон, онлайн-сверка справочника
 
-> **Scope Warning:** > 5 файлов: `README.md` (новый), `launcher.pyw` (исправление `--check`),
-> память (`backlog.md`, `backlog_arch.md`, `changelog.md`, `changelog_arch.md`,
-> `project-map.md`, `project-map_arch.md`, `requirements-audit.md`), `_exchange/report.md`;
-> результат сборки — `OUT\3Ds_Max_Script_Manager.exe`, `OUT\3DSM_Launcher.exe`, `OUT\build.log`.
-> `APP_VERSION` = 1.0 не менялась; `old\`, `test\` (данные), `screenshots\`, `стартовый пакет
-> на изучение\` не трогались; `.exe` в git не попали.
+> **Scope Warning:** > 5 файлов: код (`deployer\installers.py`, `deployer\compat.py`,
+> `deployer\inventory.py`, `main.pyw`, `README.md`), справочник (`system_requirements.json`),
+> набор скриншотов (`_screenshots\`, `.clinerules\screenshots.md`), 7 снимков (`screenshots\`),
+> память (`memory-bank\*`), `_exchange\report.md`. `APP_VERSION` = 1.0 не менялся; `old\`, `test\`
+> (данные), `OUT\`, `GitHub\` не трогались.
 
 ## 0. Pre-flight
 
-Трассировка: `build_exe.py:82–94` (цели, hidden-import, `EXTRA_DATA_FILES`, `ICON_DIR =
-GitHub\icon`), `:500–515` (`pyinstaller_args`: `--onefile/--windowed/--icon`), `:518–525`
-(`--distpath OUT`, `--workpath build\temp`, `--specpath build\spec`), `:542–553` (лог
-`OUT\build.log`), `:644–755` (`main`, итог); `deployer\system_estimate.py:127–140`
-(`_requirements_dir()` → `sys._MEIPASS` в `.exe`, иначе корень проекта); `launcher.pyw:52–73`
-(`base_dir`/`search_dirs` — в `.exe` папка `.exe`, потом родитель), `:176–182` (`say`: print +
-лог), `:1043–1127` (CLI `--check`/`--install`/`--version`/`--help`, окно tkinter);
-`.gitignore:10–17` (`*.exe`, `OUT/`, `build/`, `dist/`), `:36–43` (`old/`, `test/`,
-`GitHub/icon/icon.ico`, `стартовый пакет на изучение/`); `memory-bank\backlog.md:20–21`
-(B29, B30 — очередь); `memory-bank\project-map.md:82` (`README.md` нет); git: ветка `master`,
-remote нет, коммит `47f03b0` (§20), `M _exchange/task.md`; `gh` 2.105.0 → `NikiFils`
-(keyring); Python 3.15.2, PyInstaller 6.22.3; `OUT\`, `screenshots\` пусты;
-`GitHub\icon\icon.ico` на месте.
+Трассировка (до правок): `deployer\installers.py:10–12` (докстринг `DluInstaller`), `:511–535`
+(`EXTENSIONS = (".dlu", ".dlt", ".flt")`, `can_handle` 0.8 + 0.1 `MZ` + 0.1 манифест, `install` →
+`_install_package`/`_install_plugin`), `:589–591` (`uninstall`), `:794–795` (`DLU`), `:858–868`
+(`_uninstall_handler_for`), `:884–936` (`verify_install`); `deployer\compat.py:16,33–34`
+(`PLUGIN_EXTS`); `deployer\inventory.py:55–56` (`FIND_NAME_EXTS`); `main.pyw:232–233`
+(`QUEUE_EXTENSIONS`), `:681–687` (справка), `:829,1237–1253` (надпись/диалог/drop); `README.md:16`;
+`system_requirements.json:7` (`checked_note`); `main.pyw:246` (`run_as_admin()` на импорте),
+`:782–788` (скан реальных папок при старте).
 
-Конфликты и решения:
-1. `.exe` оконные (`--windowed`) → своей консоли нет: `print` в `say()` молча падает, вывод
-   `--check`/`--version` идёт в лог `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`. Проверяю
-   CLI лаунчера через лог + код возврата; сборку в `--console` не перевожу.
-2. `main.pyw` вызывает `run_as_admin()` на импорте → запуск `3Ds_Max_Script_Manager.exe` даст
-   UAC, задача запрещает. Проверяю без запуска: `PyInstaller.archive.readers.CArchiveReader`
-   (наличие `system_requirements.json` в архиве), затем распаковка и импорт
-   `deployer.system_estimate` с подменённым `sys._MEIPASS` → `load_requirements()`/
-   `estimate_for_max()` не «нет данных».
-3. `.exe`/`OUT/`/`build/` в `.gitignore` → в коммит не попадут, в релиз — через `gh release`.
-4. Ветка: оставляю `master` (как у Заказчика; `main` не создаю — меньше риска).
-5. `build\temp`/`build\spec` (в `.gitignore`) после сборки удаляю — это временные файлы
-   PyInstaller; `OUT\*.exe` и `OUT\build.log` остаются.
-
-Варианты: ветка — (A) **выбран `master`** / (B) `main`; README — (A) **выбран корень**
-`README.md` с описанием/возможностями/запуском/сборкой/структурой/копирайтом без открытой
-лицензии / (B) без раздела структуры; `build\` — (A) **выбран** удалить temp/spec после
-сборки / (B) оставить как кэш.
+Конфликты и решения: 1) сейчас новые расширения получают 0.0 → `UnknownInstaller` → добавить их
+в `DluInstaller.EXTENSIONS` (ровно семантика «манифест → `ApplicationPlugins`, иначе `plugins`»);
+2) без `QUEUE_EXTENSIONS` окно отбросит файлы ещё до обработчика → дополнить; 3) `compat.PLUGIN_EXTS`
+(+5) — иначе нет предупреждения «плагин без манифеста»; 4) `inventory.FIND_NAME_EXTS` (+
+`.dlu/.flt/.dlo/.dle/.dla`) — поиск одноимённых при удалении «чужого»; 5) скриншоты: UAC и скан
+реальных папок → временный драйвер в `test\` (удалён): `IsUserAnAdmin` → 1, `3DSM_DATA_DIR` —
+временная папка, `detect_versions`/`scan_environment`/`collect_system`/`scan_installed` —
+вымышленные данные (`C:\TestMax\...`), съёмка `PrintWindow` из набора; 6) онлайн-сверка:
+autodesk.com/help.autodesk.com — 403, web.archive.org — 429 → числа не менять, «оценка» оставить.
+Варианты: (A) **выбран** `DluInstaller` / (B) новый класс; скриншоты — (A) **выбран** набор из
+`стартовый пакет` + драйвер / (B) снимок экрана целиком.
 
 ## 1. Что изменено
 
-| Файл | Что |
-|---|---|
-| `OUT\3Ds_Max_Script_Manager.exe` | собран: 48 591 419 Б (PyInstaller 6.22.3 / Python 3.15.2, `--onefile --windowed`, hidden-import `PySide6`, `psutil`, `--add-data system_requirements.json;.`, `--icon GitHub\icon\icon.ico`) |
-| `OUT\3DSM_Launcher.exe` | собран: 13 032 048 Б (`--onefile --windowed`, hidden-import `tkinter`, та же иконка) |
-| `OUT\build.log` | 16 788 Б — вывод PyInstaller обоих прогонов, «Copying icon to EXE» ×2 |
-| `launcher.pyw:38,318–395,928,1010,1023,1082,1130,1155–1161` | исправление §19: `PROBE_PACKAGES_CODE`, `query_python_packages`, `collect_for_python` — пакеты опрашиваются в найденном Python (`py -3`); вызовы `collect(...)` заменены; при ошибке — откат на `collect()` |
-| `README.md` (новый, 7 377 Б) | описание, 6 вкладок, запуск (`py -3 main.pyw`, `3DSM_Launcher.exe`), сборка (`build.bat`/`build_exe.py` → `OUT\`), структура, «© 2026 NikiFils. All rights reserved.» |
-| `memory-bank\*` | `backlog.md` (B29/B30 закрыты → `backlog_arch.md`), `changelog.md` (§19+§17 сверху, §18 дословно → `changelog_arch.md`), `project-map.md` (+архив, 12 149 Б), `requirements-audit.md` §5.20 |
+* `deployer\installers.py:14–16` — докстринг §23; `:469` комментарий; `:516–530` —
+  `DluInstaller.EXTENSIONS = (".dlu", ".dlt", ".flt", ".dlo", ".dlr", ".dle", ".dla", ".gup")` +
+  докстринг (`.gup` — GUP-плагины, `.dlo/.dlr/.dle/.dla` — плагины Max); `:803`, `:875` — коммент.
+* `deployer\compat.py:16,33–34` — `PLUGIN_EXTS` + `.dlo/.dlr/.dle/.dla/.gup`.
+* `deployer\inventory.py:54–56` — `FIND_NAME_EXTS` + `.dlu/.flt/.dlo/.dle/.dla`.
+* `main.pyw:231–233` — `QUEUE_EXTENSIONS` + 5 расширений; `:685–687` — справка «Куда ставится».
+* `README.md:16` — список расширений; `:27–38` — раздел «Скриншоты»; `:94–95` — структура.
+* `system_requirements.json:7` — в `checked_note` дописана попытка §23 (403/429, «недоступна»).
+* `_screenshots\` (7 файлов: README, requirements.txt, `.clinerules\screenshots.md`, `tools\*.py`,
+  `templates\task_screenshots.md`) — копия набора из `стартовый пакет`; `.clinerules\screenshots.md`.
+* `screenshots\01_main_window.png` … `07_launcher.png` — 7 снимков (вымышленные данные).
+* `memory-bank\project-map.md` (+`project-map_arch.md` — §5–9, §2, §10 дословно), `backlog.md`
+  (+`backlog_arch.md` — строка B28), `changelog.md` (+`changelog_arch.md` — §19+§17 дословно),
+  `requirements-audit.md` §5.23.
 
 ## 2. Почему так
 
-Лаунчер проверял зависимости **своим** встроенным интерпретатором PyInstaller (без site-packages
-пользователя) → `3DSM_Launcher.exe --check` ложно писал «нет» для PySide6/psutil и возвращал
-код 1 — исправлено минимально: пакеты опрашиваются в найденном `py -3` пробным запуском, без
-него — прежнее поведение. Приложение не запускалось (UAC запрещён задачей) — доказательство:
-файл в архиве (sha256 = исходник), модули в PYZ, имитация `_MEIPASS` с импортом
-`deployer.system_estimate` → 14 версий, оценка 2024 «потянет», иконка-ресурс у обоих `.exe`.
-Ветка `master` (как у Заказчика), `.exe` — только в релизе. `APP_VERSION` не менялась.
+* **B28 — в `DluInstaller`, без нового класса:** он уже делает ровно «манифест → пакет в
+  `ApplicationPlugins`, иначе `plugins`»; `_uninstall_handler_for` и `verify_install` работают по
+  `EXTENSIONS`/`registry_type`, поэтому новые расширения подхватываются без правок логики.
+  Существующие типы (`.ms/.py/.mcr/.mzp/.dll/.dlu/.dlt/.flt`) не менялись — регресс в тесте.
+* **`QUEUE_EXTENSIONS` важен не меньше обработчика:** окно (drop, диалог, надпись) режет файлы по
+  нему — без правки новые плагины не попали бы в очередь.
+* **Скриншоты — механизм из `стартовый пакет`:** окно рисует сам Windows (`PrintWindow`), поэтому
+  в кадре нет обоев, панели задач и чужих окон; окно не выводится на передний план. Единственная
+  зависимость — Pillow (уже есть). `_screenshots\` — копия набора: корень проекта = родитель
+  папки на `_`, абсолютных путей нет.
+* **Без палева:** `C:\TestMax\...` вместо реальных путей, реестр/логи — во временной папке,
+  лаунчер — из копии в `C:\TestMax\Launcher` с `LOCALAPPDATA=C:\TestMax\AppData\Local` (сам он
+  печатает путь к `requirements.txt` и логу — в проекте это палево); `APPDATA` не подменялся
+  (иначе Pillow из user site-packages «пропадает»). Все 7 снимков просмотрены глазами.
+* **Сверка не выдумана:** autodesk.com / help.autodesk.com — 403, web.archive.org — 429; API
+  доступности отвечает (снимки 2016/2018/2019/2020 есть), но страницы не отдаются → числа не
+  менялись, «оценка» осталась, в `checked_note` — пометка «онлайн-сверка недоступна».
 
 ## 3. Как проверено
 
-* `test\_verify19.py` (временный, удалён) — **26/26**: размеры/наличие `.exe` и `build.log`;
-  `CArchiveReader`: `system_requirements.json` в архиве, SHA-256 совпадает (`3b889f748493d129`),
-  `deployer.system_estimate`/`app_meta`/`PySide6` в PYZ; имитация `_MEIPASS` — 14 версий
-  (2015–2027), `estimate_for_max('2024')` → `ok`; `ExtractIconExW` — иконка-ресурс у обоих;
-  `--version`/`--check`/`--help` `.exe` — rc 0 (в логе: Python 3.15.2, PySide6 6.12.1,
-  psutil 7.2.2 — «есть», «ИТОГ: всё на месте»); `APP_VERSION = 1.0`.
-* `test\_check_launcher19.py` (удалён) — **16/16**: `query_python_packages`/`collect_for_python`
-  (реальный `py -3`, откат при `None`/битом интерпретаторе, «пакета нет»), `launcher.pyw --check`
-  и `--version` из исходников.
-* `test\_smoke19.py` (удалён) — **3/3**: окно `3DSM_Launcher.exe` открывается (заголовок
-  «3ds Max Script Manager Launcher»), лог: `python=3.15.2; PySide6=ok, psutil=ok`.
-* Git/релиз: `origin` = `https://github.com/NikiFils/3DsMaxScriptManager.git`, push `master`
-  (`8b5d241`); `git ls-files`: `.exe`/`old/`/`test/`/`OUT/`/`build/`/`.env` — нет,
-  `GitHub/icon/icon.ico` — есть; `gh release view v1.0` — релиз
-  `https://github.com/NikiFils/3DsMaxScriptManager/releases/tag/v1.0` с двумя `.exe` (не draft);
-  `git status --short` — пусто. `gh auth status` → `NikiFils` (keyring), токен не выводился.
-* Чек-лист интерфейса: окна «О программе»/«Справка» не менялись (есть у обоих фронтов), версия
-  `1.0` не менялась, новых литералов названия/версии нет; `screenshots\` пуст — не выдумывались.
-* Память: `backlog.md` 5 147 Б (≤ 8 КБ), `changelog.md` 11 095 Б (≤ 12 КБ), `project-map.md`
-  12 149 Б (≤ 12 КБ) — переносы в `*_arch.md` сделаны до сокращения.
-* Уборка: `_tmp_*`, `test\_verify19*`, `test\_probe19.py`, `test\_check_launcher19.py`,
-  `test\_smoke19.py`, `test\_move19.py`, `build\`, `__pycache__` (корень и `test\`) удалены.
+* `test\_check23.py` (headless, временный — удалён): **128/128** — 5 расширений × (`can_handle`
+  0.9 с `MZ`, `install` → `plugins`, `install` пакета → `ApplicationPlugins`, `verify_install`,
+  `uninstall`, повторный `uninstall`); реестр `plugin`/`package`; регресс `.ms` (+`.mcr`), `.py`,
+  `.mcr`, `.dll`, `.dlu/.dlt/.flt`, `.mzp`, неизвестного; `QUEUE_EXTENSIONS` и справка — по
+  `main.pyw`; `_uninstall_handler_for`; пакет без манифеста → проблема.
+* `test\_shots23.py` (временный — удалён): 6 снимков через `PrintWindow` (окна 1102×932, диалоги
+  642×552); лаунчер — `make_screens.py` (`07_launcher.png`).
+* Кадры просмотрены: `01_main_window.png` (очередь `C:\TestMax\SourceFiles\...`, дроп-надпись уже
+  с `.dlo/.dlr/.dle/.dla/.gup`, Max 2024 ENU), `02_installed.png` (3 записи реестра,
+  `C:\TestMax\...`), `03_environment.png` (6 вымышленных компонентов), `04_estimate.png`
+  (Windows 11 / Test CPU / Тестовая видеокарта, 2024 — «потянет», «требования: документация»),
+  `05_about.png`, `06_help.png` (справка с новыми расширениями), `07_launcher.png`
+  (`C:\TestMax\Launcher\requirements.txt`, `C:\TestMax\AppData\Local\...`). Реальных путей
+  (`C:\Users`, `D:\Vibe Coding`), имён пользователя, рабочего стола в кадрах нет.
+* Уборка: `test\_check23.py`, `test\_shots23.py`, `test\sdm23_*`, `_tmp_*.txt`, `C:\TestMax` удалены;
+  `__pycache__` не создавался (`-B`); процессы лаунчера/драйвера закрыты.
+* Память: `project-map.md` 12 138 Б (≤ 12 КБ), `changelog.md` 10 733 Б, `backlog.md` 5 157 Б.
 
 ## 4. Ручная проверка
 
-1. `OUT\3DSM_Launcher.exe --check` → rc 0, в `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`
-   таблица «Python 3.15.2 — есть», `PySide6 6.12.1`, `psutil 7.2.2`, «ИТОГ: всё на месте».
-2. Двойной клик `OUT\3DSM_Launcher.exe` → окно, таблица, «Запустить» → `3Ds_Max_Script_Manager.exe`
-   (или `py -3 main.pyw`) → UAC → 6 вкладок; «Оценка системы» → 2024 — «потянет».
-3. `git status --short` — пусто; `gh release view v1.0` — два ассета; открыть страницу релиза.
+1. `py -3 -c "from deployer import installers; print(installers.DLU.EXTENSIONS)"` → 8 расширений.
+2. Открыть `screenshots\01_main_window.png` … `07_launcher.png` — нет реальных путей/имён.
+3. `py -3 main.pyw` → перетащить `.gup`/`.dlo` — в очереди; установка → `plugins` (или пакет с
+   `PackageContents.xml` → `ApplicationPlugins`).
 
 ## 5. Не делалось / осталось
 
-* Запуск `3Ds_Max_Script_Manager.exe` (UAC + реальный GUI) не выполнялся — запрещено задачей;
-  проверено архивом/имитацией `_MEIPASS`/смоуком лаунчера.
-* Скриншоты (`screenshots\` пуст) и CI (GitHub Actions) — не делались (по желанию).
-* `APP_VERSION` = 1.0 не менялась (её меняет только Заказчик); B28 не трогалась.
+* Онлайн-сверка справочника не выполнена (403/429) — числа 2015–2020 и 2025–2027 остались
+  «оценка»; нужен доступ к документации Autodesk или сверка Заказчиком.
+* Живой запуск `main.pyw` под UAC и реальная установка в 3ds Max не выполнялись (запрещено
+  задачей); вкладки проверены в реальном окне без UAC (подменён `IsUserAnAdmin`).
+* Вкладки «Анализ сцены» и «Проверка работоспособности» не снимались (нужны Max и его лог).
+* `APP_VERSION` 1.0 не менялась; новых долгов нет.
 
 ---
 RETURN---
 STATUS: ok
-CHANGED_FILES: OUT/3Ds_Max_Script_Manager.exe, OUT/3DSM_Launcher.exe, OUT/build.log (результат, не в git), README.md (новый), launcher.pyw, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md, _exchange/task.md (текст задачи §19+§17 от Заказчика — в коммите)
-VALIDATION: test/_verify19.py 26/26; test/_check_launcher19.py 16/16; test/_smoke19.py 3/3; build_exe.py → OUT/*.exe (48 591 419 Б / 13 032 048 Б) + OUT/build.log (16 788 Б); _MEIPASS найден (оценка 2024 — ok); иконка-ресурс у обоих .exe; push master 8b5d241; релиз v1.0 (gh release view — два .exe, не draft); git status чистый; .exe/old/test/.env не в git, GitHub/icon/icon.ico — в git; лимиты памяти: backlog 5 147 Б, changelog 11 095 Б, project-map 12 149 Б; тесты/временные файлы/build/__pycache__ удалены
-NEXT_ACTION: Открыть https://github.com/NikiFils/3DsMaxScriptManager/releases/tag/v1.0 и вручную проверить живой запуск `OUT\3Ds_Max_Script_Manager.exe` (UAC → 6 вкладок → «Оценка системы» 2024).
+CHANGED_FILES: deployer/installers.py, deployer/compat.py, deployer/inventory.py, main.pyw, README.md, system_requirements.json, .clinerules/screenshots.md, _screenshots/ (7 файлов), screenshots/ (7 PNG), memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
+VALIDATION: test/_check23.py 128/128 (5 расширений × can_handle/install/package/verify/uninstall + регресс .ms/.py/.mcr/.dll/.dlu/.dlt/.flt/.mzp/unknown + QUEUE_EXTENSIONS по AST); 7 снимков PrintWindow (6 драйвером + лаунчер make_screens.py) — просмотрены, реальных путей нет; онлайн-сверка: autodesk.com 403, help.autodesk.com 403, web.archive.org 429 — «оценка» оставлена; память: project-map 12 138 Б, changelog 10 733 Б, backlog 5 157 Б; временные файлы, test/sdm23_*, C:\TestMax удалены; APP_VERSION = 1.0
+NEXT_ACTION: Открыть `screenshots\` и README → «Скриншоты», проверить кадры; при доступе к документации Autodesk — выдать задачу на онлайн-сверку 2015–2020 и 2025–2027.
 ---END---
+

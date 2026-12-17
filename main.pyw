@@ -228,9 +228,9 @@ def _stretch_table(table: QTableWidget, min_height: int = 140) -> None:
 ORIGIN_OWN_LABEL = "установлено программой"
 ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
 
-# Что принимает очередь: прежние типы + новые плагины (§9, B15: .dlu, .dlt, .flt)
+# Что принимает очередь: прежние типы + плагины (§9, B15: .dlu, .dlt, .flt; §23, B28: .dlo, .dlr, .dle, .dla, .gup)
 QUEUE_EXTENSIONS = ('.ms', '.mcr', '.py', '.dlm', '.dll', '.mzp', '.mse',
-                    '.dlu', '.dlt', '.flt')
+                    '.dlu', '.dlt', '.flt', '.dlo', '.dlr', '.dle', '.dla', '.gup')
 
 # --- Один экземпляр программы (§14, B23-остаток): до UAC, чтобы второй запуск не поднимал
 #     каскад запросов прав; лок — именованный мьютекс, освобождается при выходе ---
@@ -682,8 +682,9 @@ def help_text() -> str:
         "  • .ms, .py, .mse — в папку scripts выбранной версии 3ds Max;",
         "  • .mcr — в usermacros;",
         "  • .dll, .dlm — в plugins;",
-        "  • .dlu, .dlt, .flt — в plugins; если рядом есть PackageContents.xml — пакет",
-        "    целиком ставится в ApplicationPlugins (ProgramData → Program Files → %APPDATA%);",
+        "  • .dlu, .dlt, .flt, .dlo, .dlr, .dle, .dla, .gup — в plugins; если рядом есть",
+        "    PackageContents.xml — пакет целиком ставится в ApplicationPlugins",
+        "    (ProgramData → Program Files → %APPDATA%); .gup — плагины GUP 3ds Max;",
         "  • .mzp — распаковка по папкам архива (scripts, plugins, macroscripts, ui, ...).",
         "",
         "Перетаскивание в окно 3ds Max:",

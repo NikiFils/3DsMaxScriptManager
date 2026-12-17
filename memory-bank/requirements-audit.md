@@ -929,3 +929,34 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
 * **Не делалось / осталось:** CI (GitHub Actions) — не требовался; скриншоты — по желанию
   Заказчика; `APP_VERSION` = 1.0 не менялась; B28 не трогалась.
 
+### §5.23 — §23: плагины `.dlo/.dlr/.dle/.dla/.gup`, скриншоты окон, онлайн-сверка справочника
+
+* **B28 (A01).** `DluInstaller.EXTENSIONS` = `.dlu/.dlt/.flt` + `.dlo/.dlr/.dle/.dla/.gup`
+  (`deployer\installers.py`); `can_handle` — 0.8 за расширение + 0.1 за `MZ` + 0.1 за
+  `PackageContents.xml`; `install` — манифест → пакет в `ApplicationPlugins` (ProgramData →
+  Program Files → `%APPDATA%`), иначе `plugins`; `uninstall` — базовая проверка путей;
+  `verify_install` — файл/размер и манифест пакета (`registry_type == "package"`); реестр
+  `plugin`/`package`. `compat.PLUGIN_EXTS` (+5) — предупреждение «плагин без манифеста»;
+  `inventory.FIND_NAME_EXTS` (+`.dlu/.flt/.dlo/.dle/.dla`) — поиск одноимённых при удалении
+  «чужого»; `main.pyw` — `QUEUE_EXTENSIONS` (+5), справка «Куда устанавливается»; `README.md` —
+  список расширений. Существующие типы не менялись.
+* **Скриншоты (B01).** Набор `_Screenshot-kit` (из `стартовый пакет на изучение\стартовые
+  скриншоты\`) скопирован в `_screenshots\`: окно рисует Windows через `PrintWindow`
+  (`ctypes` + Pillow), `make_screens.py` — драйвер, правила — `.clinerules\screenshots.md`.
+  Снято 7 PNG в `screenshots\` (главное окно, «Удаление», «Окружение Max», «Оценка системы»,
+  «О программе», «Справка», лаунчер). Съёмка — временным драйвером из `test\` (удалён):
+  `IsUserAnAdmin` → 1 (без UAC), `3DSM_DATA_DIR` — временная папка, `max_detect.detect_versions`
+  / `environment_scan.scan_environment` / `system_estimate.collect_system` / `scan_installed`
+  подменены вымышленными данными (`C:\TestMax\...`, 3ds Max 2024), лаунчер — из копии в
+  `C:\TestMax\Launcher` с `LOCALAPPDATA=C:\TestMax\AppData\Local`; в кадре нет `C:\Users`,
+  `D:\Vibe Coding`, личных имён — каждый снимок просмотрен.
+* **Онлайн-сверка (C01).** `autodesk.com` и `help.autodesk.com` — HTTP 403, `web.archive.org` —
+  429 (Wayback availability API отвечает: снимки 2016/2018/2019/2020 есть, страницы не отдаются)
+  → числа не менялись, «оценка» оставлена; `system_requirements.json` — пометка в `checked_note`.
+* **Проверено.** `test\_check23.py` — **128/128** (5 расширений × `can_handle` / `install`
+  плагина / пакета / `verify_install` / `uninstall`; регресс `.ms/.py/.mcr/.dll/.dlu/.dlt/.flt/
+  .mzp` и неизвестного; `QUEUE_EXTENSIONS` — по AST `main.pyw`); драйвер съёмки — 6 снимков,
+  `make_screens.py` — лаунчер; временные файлы, `test\sdm23_*` и `C:\TestMax` удалены.
+  `APP_VERSION` = 1.0 не менялась.
+
+

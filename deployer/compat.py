@@ -13,7 +13,7 @@
 * **эвристика для `.ms/.mse`**: `maxVersion()` в сравнениях (`maxVersion() >= 24000` →
   внутренний номер 24 → 3ds Max 2022) и упоминание года рядом со словом «max»
   («3ds Max 2024», «Max 2022+»). Это догадка, а не факт — так и пишется в сообщении;
-* **плагин без манифеста** (`.dll/.dlm/.dlu/.dlt/.flt`) — общее предупреждение:
+* **плагин без манифеста** (`.dll/.dlm/.dlu/.dlt/.flt`, §23: `.dlo/.dlr/.dle/.dla/.gup`) — общее предупреждение:
   совместимость не заявлена.
 
 Ответ — `CompatVerdict`: `level` (`none` — данных нет / `ok` — совместимость заявлена /
@@ -30,8 +30,8 @@ from typing import Any, List, Optional, Tuple
 
 # Имя файла манифеста пакета Autodesk ApplicationPlugins
 MANIFEST_NAME = "PackageContents.xml"
-# Расширения плагинов (в т.ч. новые §9: .dlu, .dlt, .flt)
-PLUGIN_EXTS = (".dll", ".dlm", ".dlu", ".dlt", ".flt")
+# Расширения плагинов (в т.ч. новые §9: .dlu, .dlt, .flt; §23, B28: .dlo, .dlr, .dle, .dla, .gup)
+PLUGIN_EXTS = (".dll", ".dlm", ".dlu", ".dlt", ".flt", ".dlo", ".dlr", ".dle", ".dla", ".gup")
 # Скрипты, для которых работает эвристика
 SCRIPT_EXTS = (".ms", ".mse")
 

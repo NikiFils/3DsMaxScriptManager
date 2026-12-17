@@ -51,9 +51,9 @@ SKIP_EXTS = {".ini", ".txt", ".log", ".pdf", ".chm", ".htm", ".html", ".xml", ".
 STOCK_MACRO_PREFIX = "macro_"
 # Наши служебные файлы в Startup — «установлено программой»
 OUR_NAME_PREFIXES = ("_autodeploy_", "autodeploy_notification")
-# Расширения, по которым ищем «одноимённое» при удалении «чужого»
-FIND_NAME_EXTS = (".ms", ".mse", ".mcr", ".py", ".dll", ".dlm", ".dlt", ".flr", ".dlr",
-                  ".bmi", ".gup")
+# Расширения, по которым ищем «одноимённое» при удалении «чужого» (§23, B28: + .dlo/.dle/.dla/.dlu/.flt)
+FIND_NAME_EXTS = (".ms", ".mse", ".mcr", ".py", ".dll", ".dlm", ".dlt", ".dlu", ".flt", ".flr",
+                  ".dlr", ".dlo", ".dle", ".dla", ".bmi", ".gup")
 PACKAGE_YEAR_RE = re.compile(r"(20\d\d)")
 
 

@@ -15,38 +15,31 @@
 
 ## Записи
 
-## 17.12.2026 — §19+§17: сборка `.exe` в `OUT\` и выкладка на GitHub — релиз `v1.0` (B29, B30 закрыты)
+## 17.12.2026 — §23: плагины `.dlo/.dlr/.dle/.dla/.gup` (B28 закрыта), скриншоты окон, онлайн-сверка справочника
 
-* **Сборка (§19 A01):** `py -3 -B build_exe.py --no-pause` (PyInstaller 6.22.3, Python 3.15.2) →
-  `OUT\3Ds_Max_Script_Manager.exe` (48 591 419 Б) и `OUT\3DSM_Launcher.exe` (13 032 048 Б);
-  приложение — `--onefile --windowed`, hidden-import `PySide6`, `psutil`,
-  `--add-data system_requirements.json;.`, `--icon GitHub\icon\icon.ico`; лончер — hidden-import
-  `tkinter`, та же иконка; лог `OUT\build.log` (16 788 Б; «Copying icon to EXE» ×2).
-  `build\temp`/`build\spec` после сборки удалены (`build/` в `.gitignore`).
-* **Проверка `.exe` (§19 A02):** приложение не запускалось (UAC не запрашивался):
-  `CArchiveReader` — `system_requirements.json` в архиве, SHA-256 = исходник;
-  `deployer.system_estimate`, `app_meta`, `PySide6` — в PYZ; имитация `_MEIPASS`
-  (`sys._MEIPASS` = распакованный справочник) — `load_requirements` 14 версий (2015–2027),
-  `estimate_for_max('2024')` → «потянет» (не «нет данных»); `ExtractIconExW` — иконка-ресурс у
-  обоих `.exe`. Лончер: `--version` rc 0 («3ds Max Script Manager 1.0 (3DSM)»), `--help` rc 0,
-  `--check` rc 0 (Python 3.15.2 / PySide6 6.12.1 / psutil 7.2.2 — «есть», «ИТОГ: всё на месте»);
-  окно tkinter открывается (заголовок «3ds Max Script Manager Launcher»). Оконный `.exe` без
-  консоли — вывод CLI идёт в `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`.
-* **Исправление (§19):** собранный лончер показывал «нет» для PySide6/psutil — проверка шла во
-  встроенном интерпретаторе PyInstaller (без site-packages). В `launcher.pyw`: `PROBE_PACKAGES_CODE`,
-  `query_python_packages`, `collect_for_python` (пакеты опрашиваются в найденном Python `py -3`),
-  все вызовы `collect(...)` → `collect_for_python(...)`, при ошибке — откат на `collect()`.
-* **GitHub (§17):** remote `origin` → `https://github.com/NikiFils/3DsMaxScriptManager.git`, ветка
-  `master`, push; `README.md` (описание, 6 вкладок, запуск, сборка, структура, «© 2026 NikiFils.
-  All rights reserved.», без токенов/локальных путей); релиз `v1.0` (`gh release create v1.0` с
-  двумя `.exe`). В git не попали: `OUT\*.exe`, `build\`, `old\`, `test\`, `стартовый пакет на
-  изучение\`, `.env`; `GitHub/icon/icon.ico` — в git. `screenshots\` пуст — не выдумывались.
-* **Проверено:** `test\_verify19.py` — **26/26**, `test\_smoke19.py` — **3/3**,
-  `test\_check_launcher19.py` — **16/16** (временные, удалены); `git status` чистый;
-  `gh release view v1.0` — релиз с двумя ассетами.
-* **Память:** `project-map.md` (+архив), `backlog.md` (B29/B30 → `backlog_arch.md`), `changelog.md`
-  (§18 дословно → `changelog_arch.md`), `requirements-audit.md` §5.20. Коммит §19+§17; `old\`,
-  `test\` не в коммите.
+* **B28 (§23 A01):** `deployer\installers.py` — `DluInstaller.EXTENSIONS` = `.dlu/.dlt/.flt` +
+  `.dlo/.dlr/.dle/.dla/.gup` (`can_handle` 0.8 + 0.1 за `MZ` + 0.1 за `PackageContents.xml`;
+  манифест → пакет в `ApplicationPlugins`, иначе `plugins`; реестр `plugin`/`package`);
+  `compat.PLUGIN_EXTS` и `inventory.FIND_NAME_EXTS` дополнены; `main.pyw` — `QUEUE_EXTENSIONS`
+  (фильтр диалога, drop, справка «Куда устанавливается»); `README.md` — список расширений.
+  Существующие типы не менялись.
+* **Скриншоты (§23 B01):** изучен и применён набор `стартовые скриншоты\_Screenshot-kit` — окно
+  рисует Windows через `PrintWindow` (`ctypes` + Pillow); скопирован в `_screenshots\`, правила —
+  `.clinerules\screenshots.md`. Сняты `screenshots\01_main_window.png` … `07_launcher.png` (главное
+  окно, «Удаление», «Окружение Max», «Оценка системы», «О программе», «Справка», лаунчер); данные
+  вымышленные (`C:\TestMax\...`, `IsUserAnAdmin` подменён, `3DSM_DATA_DIR` и `LOCALAPPDATA` —
+  временные), реальных путей/имён пользователя в кадре нет; `README.md` — раздел «Скриншоты».
+* **Онлайн-сверка (§23 C01):** `autodesk.com` и `help.autodesk.com` — HTTP 403,
+  `web.archive.org` — 429 (API `archive.org/wayback/available` отвечает: снимки есть для
+  2016/2018/2019/2020, страницы не отдаются) → числа не менялись, «оценка» оставлена;
+  `system_requirements.json` — пометка в `checked_note`.
+* **Проверено:** `test\_check23.py` — **128/128** (5 расширений: `can_handle`, `install` в
+  `plugins`, пакет в `ApplicationPlugins`, `verify_install`, `uninstall`; регресс `.ms/.py/.mcr/
+  .dll/.dlu/.dlt/.flt/.mzp` и неизвестного; `QUEUE_EXTENSIONS` из `main.pyw` по AST); драйвер
+  съёмки — 6 снимков, `make_screens.py` — лаунчер; тесты и временные папки удалены.
+* **Память:** `project-map.md` (+`project-map_arch.md` — §5–9, §2, §10 дословно), `backlog.md`
+  (B28 → `backlog_arch.md`), `changelog.md` (+`changelog_arch.md` — §19+§17 дословно),
+  `requirements-audit.md` §5.23. Коммит §23; `old\`, `test\` не в коммите.
 
 ## 17.12.2026 — §20: UI-порядок — вкладки «Установка»/«Удаление», растяжение/скролл, фильтры/сортировка, футер, справочник 2025–2027, иконка `GitHub\icon\icon.ico`
 
@@ -89,6 +82,8 @@
 * **Память:** `project-map.md`, `backlog.md`, `changelog.md` (+`changelog_arch.md` — §15
   и §16 дословно), `requirements-audit.md` §5.19. Коммит §20; `old\`, `test\` не в коммите.
 
+> В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §19+§17: сборка `.exe` в `OUT\`
+> и выкладка на GitHub — релиз `v1.0` (B29, B30 закрыты)» (§23 — лимит 12 КБ);
 > В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §18: лаунчер `launcher.pyw`
 > (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)» (§19+§17 — лимит 12 КБ);
 > В `changelog_arch.md` перенесены дословно: «17.12.2026 — §15: аудит стартового пакета

@@ -306,3 +306,33 @@ C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет да�
 | `main.pyw` | деплойер + окна «О программе»/«Справка»; §8–§14 — удаление, совместимость, перетаскивание, лок экземпляра, логи, детект версий; вкладки «📦 Скрипты», «🌍 Окружение Max», «🎬 Анализ сцены», «🩺 Проверка работоспособности»; §13 — вкладка «🖥 Оценка системы» (`ESTIMATE_COLUMNS`, `estimate_version`, `system_summary`, `estimate_verdict`, `estimate_table`, `scene_estimate_label`/`scene_estimate_view`, `refresh_estimate_versions`, `refresh_system_estimate`, `on_estimate_version_changed`, `run_system_estimate`, `run_scene_estimate`); подробности — `project-map_arch.md` §4 | Cline (по задаче) |
 | `system_estimate.py` | §13 (B20): оценка системы без Qt — `SystemInfo`/`GpuInfo`/`DiskInfo`, `collect_system` (psutil + platform + реестр), `is_virtual_gpu`, `read_gpu_registry`/`gpus_from_entries`, `load_requirements`/`available_versions`/`requirements_for`, `estimate_for_max` (ok/tight/low/unknown + `CheckDetail`), `estimate_for_scene` (`SceneEstimate`, `heavy_subsystems`), `format_system_estimate`/`format_scene_estimate` | Cline (по задаче) |
 
+
+> §18 (17.12.2026): перенесено из `project-map.md` дословно при перерасходе лимита 12 КБ.
+
+
+7. §13: `py -3 -c "from deployer import system_estimate as se; print(se.estimate_for_max('2024').summary_line())"`
+   → `3ds Max 2024: потянет — … (оценка, не гарантия)` (на машине Заказчика); в окне — вкладка
+   «🖥 Оценка системы» (версия → вердикт и таблица; «🎬 Оценить сцену» — по последнему анализу
+   сцены); справочник — `system_requirements.json`; версии нет — «нет данных».
+8. §15: `py -3 -c "import importlib.util as u; print(u.find_spec('PyInstaller') is not None)"` → `True`;
+   `gh --version` → 2.105.0; `gh auth status` → «Logged in … NikiFils»; стартовый пакет —
+   `memory-bank\starter-kit-audit.md` (48 файлов, 373 235 Б, только чтение); план §16–§19 —
+   `requirements-audit.md` §5.16, `backlog.md` B29–B32.
+
+### §18: строка §4 `project-map.md` дословно
+
+| `стартовый пакет на изучение\` | §15: наборы `_exe\`, `_github-kit\`, `_Starter-kit\`, `wrk\`, `примеры из других программ\` — **на изучение, не часть кода; только чтение**; в git не идёт (`.gitignore`); разбор — `starter-kit-audit.md` | никто (только чтение) |
+
+### §18: абзац §1 `project-map.md` дословно
+
+**Разделение «код» / «контент» / «архив»:** §16 — ядро без Qt — пакет `deployer\` (13 модулей:
+`installers`, `registry_store`, `inventory`, `compat`, `environment_scan`, `health_check`,
+`log_manager`, `max_detect`, `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`,
+`system_estimate`), точка входа — `main.pyw` (корень), сборщик — `build_exe.py` + `build.bat`
+(корень); размеры — `project-map_arch.md` «§16»; данные — `system_requirements.json`
+(6 КБ); контент — только `test\_скрипты на тест\` (4 файла); архив — `old\` — **только чтение**.
+
+### §18: строки §4 `project-map.md` дословно (сокращены в живом файле)
+
+| `system_requirements.json` | §13: справочник требований Autodesk (2014, 2021–2024: ОС/RAM/CPU/GPU/диск, `source`, `evidence: документация`, `checked_note`: онлайн-сверка не выполнена; порог ядер — «оценка») | Cline (по задаче) |
+| `deployer\` (пакет, §16) | ядро без Qt — 13 модулей (перечень — §1) + `__init__.py`; импорты относительные (`from . import ...`), логика не менялась; строки §4 с именами модулей — теперь внутри `deployer\`; подробности — §4 архива | Cline (по задаче) |

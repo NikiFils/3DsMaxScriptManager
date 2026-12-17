@@ -15,6 +15,41 @@
 
 ## Записи
 
+## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
+
+* **Иконка (§18 A01):** `GitHub\icon\Иконка менеджера скриптов 3ds Max.png` (1254×1254, RGB,
+  1.87 МБ, без альфа-канала) → `icon.ico` (Pillow: 16/32/48/64/128/256, 131 291 Б) в **корне**
+  проекта (`.gitignore` прячет `GitHub/`; `build_exe.find_icon` ищет корень первым — иконку
+  находят оба `.exe`); PNG не удалён. `build_exe.py` — только docstring (иконка подхватывается).
+* **Лаунчер `launcher.pyw` (§18 A02):** tkinter, только stdlib (PySide6 не нужен): Python 3.15+
+  (`py -3` → текущий → `python` из PATH; `PythonInfo`/`probe_python`/`choose_python`/
+  `python_problem`), `requirements.txt` (`parse_requirements`: `Имя>=версия`, `#`, `-r`,
+  `[extra]`; `spec_satisfied`: `>= <= == != ~= > <`), таблица «Пакет / Требуется / Есть /
+  Состояние» (первая строка — Python), кнопки «Проверить снова», «Установить недостающее»
+  (`pip install --user --upgrade --no-input` только недостающих, вывод в журнал и в
+  `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`, ошибки pip не роняют), «Запустить»
+  (`3Ds_Max_Script_Manager.exe` рядом → иначе `main.pyw` через найденный Python 3.15+; UAC
+  не просит), «О программе»/«Справка» (F1/Esc, название/версия/автор из `app_meta.py`),
+  значок окна `icon.ico`, CLI `--check`/`--install`/`--version`/`--help`, заголовок
+  «3ds Max Script Manager Launcher», пути от `__file__`/`.exe`.
+* **`main.pyw` (§18 A03):** до проверок поднят импорт `app_meta`; `python_version_problem`
+  (Python < 3.15 → сообщение + совет лаунчера), `missing_dependencies` (PySide6, psutil +
+  `requirements.txt`), `missing_dependencies_message` (список, `pip install -r`, совет
+  `3DSM_Launcher.exe`/`launcher.pyw`), `_show_fatal` (stderr → QMessageBox → MessageBoxW с
+  `APP_TITLE`), `_fail_missing_dependencies`/`_fail_missing_module`, `_module_present`
+  сохранён; обе проверки — до импорта Qt, лока и `run_as_admin()`; логика не менялась.
+* **Проверено:** `test\_check18.py` — **114/114** (иконка/размеры, лаунчер без PySide6 и
+  tkinter при импорте, разбор requirements, версии/спеки, collect, Python 3.14/3.15,
+  pip-команда, `run_pip` без реального pip, launch_plan, CLI, `main.pyw` — подмена версии и
+  отсутствия модулей, `build_exe --dry-run`), `test\_smoke18.py` — **38/38** (окно, заголовок,
+  таблица, кнопки, иконка, журнал, «О программе»/«Справка» открываются/закрываются, сценарии
+  «нет psutil» и «Python 3.14», `run_app` с подменой), регресс главного окна offscreen —
+  5 вкладок, «О программе»/«Справка», `1.0`. `build_exe.py --dry-run --no-pause` — **2 цели**
+  + `--icon "<корень>\icon.ico"` у обеих; `OUT\`, `build\` не созданы; тесты удалены.
+* Память: `project-map.md` (+архив §10/§4), `backlog.md` (B31/B32 закрыты → `backlog_arch.md`),
+  `changelog.md` (+`changelog_arch.md` — §12 дословно), `requirements-audit.md` §5.18.
+  Коммит §18; `old\`, `test\` не в коммите.
+
 ## 17.12.2026 — §16: уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)
 
 * **Уборка корня:** `__pycache__\` удалён; `.gitignore` (`__pycache__/`, `*.pyc` уже были) +
@@ -72,48 +107,9 @@
   Архивы: `changelog_arch.md` +§13, `project-map_arch.md` — 12 строк §4 (лимиты 12 КБ
   соблюдены). Коммит §15; пакет в git не попал.
 
-## 17.12.2026 — §12: анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)
-
-* **Аудит анализа сцены (варианты).** (A) офлайн-разбор `.max` — OLE-контейнер, имён DLL и
-  таблицы «class ID ↔ плагин» в разбираемом виде нет, знает только Max → отказ; (B) парсинг
-  лога Max после ручного открытия сцены — «до» не проверить, лога недостаточно; (C) **вызов
-  `3dsmaxbatch.exe`** с MAXScript-зондом — **выбран**; (D) `3dsmaxcmd.exe` — утилита рендера,
-  риск рендера → отказ. Зонд: `loadMaxFile … quiet:true`, затем
-  `SceneMissingPlugIns.GetMissingPlugInCount()/GetMissingPlugInFileName()/…` (тот же API, что
-  у стокового `Macro_MissingPlugInEntitiesExplorer.mcr`; имена найдены в `3dsmax.exe`), сцена
-  **не сохраняется**.
-* **Факт на машине (17.12.2026):** `3dsmaxbatch.exe` есть у Max 2022 и 2024 (у 2014 нет —
-  с 2018.4); `-help` — код 0 (ключи `-log`, `-listenerlog`, `-v`, `-dm`, `-mxsString`);
-  лаунчер запускает `3dsmax.exe -batch` (снимать надо дерево процессов). Живой запуск:
-  2022 — 7 с, `License Error … ADLSDK_STATUS_LICENSE_NOT_CHECKED_OUT`, код −8; 2024 — висит
-  после `License tampering checks passed` («Not logged in»), снят по таймауту, сирот нет.
-* `scene_analysis.py` (новый, 882 стр., без Qt): `build_probe_script`, `parse_probe_output`
-  (`SDM_*`), `batch_command`, `run_probe` (таймаут, stdout в `sdm_probe_console.txt`, снятие
-  дерева), `name_tokens`/`match_missing` (вердикты: не хватает / файл есть, не загружен /
-  другая версия Max / стоит, но не загружен), `installed_patches`, `resolve_max`,
-  `analyze_scene` (статусы ok/load_failed/no_scene/no_max/no_batch/timeout/error, без
-  исключений), `_license_note`, `format_report`.
-* `health_check.py` (новый, 408 стр., без Qt): `CheckItem`/`CheckContext`/`CheckResult`,
-  `max_processes` (`-batch` не считается), `max_log_candidates`/`latest_max_log` (лог Max —
-  `…\3dsMax\<версия> - 64bit\<язык>\Network\Max.log`), `build_context`, `collect_items`
-  (реестр + `inventory.scan_installed`), `check_item`/`check_items` (загружен / не видно /
-  файлы на месте / нужна визуальная проверка / файлы не найдены), `summary_line`,
-  `format_report`.
-* `main.pyw` (1143 → 1413 стр.): вкладки «🎬 Анализ сцены» (выбор `.max`, «Сравнивать с
-  установленным», «Проверить сцену» → `SceneAnalysisWorker(QThread)`, таблица 5 колонок,
-  сводка, отчёт в журнал) и «🩺 Проверка работоспособности» (подсказка «Запустите 3ds Max…»,
-  таблица 7 колонок с флажками, «Выбрать все»/«Снять выбор»/«Обновить список»/«Проверить
-  отмеченные», статус-строка Max/лог); справка — два новых раздела.
-* Проверено: headless `test\_check12.py` — **123/123**; smoke UI offscreen `test\_smoke12.py` —
-  **54/54** (4 вкладки, воркер, compare=False, таймаут, флажки, Max запущен/не запущен,
-  справка, `APP_VERSION` = 1.0). Живой прогон: 2022 — ошибка лицензии за 7 с, 2024 — таймаут
-  26.7 с, процессов-сирот нет. Временные файлы удалены.
-* Память: `requirements-audit.md` §5.14 + §2 (треб. 5 — закрыто); `backlog.md` — B18 закрыта
-  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§10 (дословно, лимит 12 КБ);
-  `project-map.md` — `scene_analysis.py`, `health_check.py`, вкладки. Git: коммит §12;
-  `old\`, `test\` в коммит не попали; `git status` чистый.
-
-> В `changelog_arch.md` перенесены дословно: «17.12.2026 — §11: окружение 3ds Max —
+> В `changelog_arch.md` перенесены дословно: «17.12.2026 — §12: анализ сцены .max
+> (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)» (§18 — лимит 12 КБ);
+> «17.12.2026 — §11: окружение 3ds Max —
 > рендеры, плагины, мосты, софт, патчи (B19 закрыта)» (§13 — лимит 12 КБ);
 > «16.12.2026 — §7: контракт `Installer`,
 > перенос обработчиков, B22 и B24» и «16.12.2026 — §6: детект всех версий 3ds Max,

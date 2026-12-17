@@ -454,3 +454,46 @@
   Git: коммит §13; `old\`, `test\` в коммит не попали; `git status` чистый.
 
 > Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §15).
+
+> Перенесено из `changelog.md` дословно при перерасходе лимита 12 КБ (задача §18).
+
+## 17.12.2026 — §12: анализ сцены .max (3dsmaxbatch.exe) и вкладка «Проверка работоспособности» (B18 закрыта)
+
+* **Аудит анализа сцены (варианты).** (A) офлайн-разбор `.max` — OLE-контейнер, имён DLL и
+  таблицы «class ID ↔ плагин» в разбираемом виде нет, знает только Max → отказ; (B) парсинг
+  лога Max после ручного открытия сцены — «до» не проверить, лога недостаточно; (C) **вызов
+  `3dsmaxbatch.exe`** с MAXScript-зондом — **выбран**; (D) `3dsmaxcmd.exe` — утилита рендера,
+  риск рендера → отказ. Зонд: `loadMaxFile … quiet:true`, затем
+  `SceneMissingPlugIns.GetMissingPlugInCount()/GetMissingPlugInFileName()/…` (тот же API, что
+  у стокового `Macro_MissingPlugInEntitiesExplorer.mcr`; имена найдены в `3dsmax.exe`), сцена
+  **не сохраняется**.
+* **Факт на машине (17.12.2026):** `3dsmaxbatch.exe` есть у Max 2022 и 2024 (у 2014 нет —
+  с 2018.4); `-help` — код 0 (ключи `-log`, `-listenerlog`, `-v`, `-dm`, `-mxsString`);
+  лаунчер запускает `3dsmax.exe -batch` (снимать надо дерево процессов). Живой запуск:
+  2022 — 7 с, `License Error … ADLSDK_STATUS_LICENSE_NOT_CHECKED_OUT`, код −8; 2024 — висит
+  после `License tampering checks passed` («Not logged in»), снят по таймауту, сирот нет.
+* `scene_analysis.py` (новый, 882 стр., без Qt): `build_probe_script`, `parse_probe_output`
+  (`SDM_*`), `batch_command`, `run_probe` (таймаут, stdout в `sdm_probe_console.txt`, снятие
+  дерева), `name_tokens`/`match_missing` (вердикты: не хватает / файл есть, не загружен /
+  другая версия Max / стоит, но не загружен), `installed_patches`, `resolve_max`,
+  `analyze_scene` (статусы ok/load_failed/no_scene/no_max/no_batch/timeout/error, без
+  исключений), `_license_note`, `format_report`.
+* `health_check.py` (новый, 408 стр., без Qt): `CheckItem`/`CheckContext`/`CheckResult`,
+  `max_processes` (`-batch` не считается), `max_log_candidates`/`latest_max_log` (лог Max —
+  `…\3dsMax\<версия> - 64bit\<язык>\Network\Max.log`), `build_context`, `collect_items`
+  (реестр + `inventory.scan_installed`), `check_item`/`check_items` (загружен / не видно /
+  файлы на месте / нужна визуальная проверка / файлы не найдены), `summary_line`,
+  `format_report`.
+* `main.pyw` (1143 → 1413 стр.): вкладки «🎬 Анализ сцены» (выбор `.max`, «Сравнивать с
+  установленным», «Проверить сцену» → `SceneAnalysisWorker(QThread)`, таблица 5 колонок,
+  сводка, отчёт в журнал) и «🩺 Проверка работоспособности» (подсказка «Запустите 3ds Max…»,
+  таблица 7 колонок с флажками, «Выбрать все»/«Снять выбор»/«Обновить список»/«Проверить
+  отмеченные», статус-строка Max/лог); справка — два новых раздела.
+* Проверено: headless `test\_check12.py` — **123/123**; smoke UI offscreen `test\_smoke12.py` —
+  **54/54** (4 вкладки, воркер, compare=False, таймаут, флажки, Max запущен/не запущен,
+  справка, `APP_VERSION` = 1.0). Живой прогон: 2022 — ошибка лицензии за 7 с, 2024 — таймаут
+  26.7 с, процессов-сирот нет. Временные файлы удалены.
+* Память: `requirements-audit.md` §5.14 + §2 (треб. 5 — закрыто); `backlog.md` — B18 закрыта
+  (дословно в `backlog_arch.md`); `changelog_arch.md` — +§10 (дословно, лимит 12 КБ);
+  `project-map.md` — `scene_analysis.py`, `health_check.py`, вкладки. Git: коммит §12;
+  `old\`, `test\` в коммит не попали; `git status` чистый.

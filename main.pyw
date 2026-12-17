@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import json
 import ctypes
 import atexit
@@ -7,6 +8,10 @@ import importlib.util
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Dict, List, Any, Tuple
+
+# --- Метаданные программы: единый источник для окон «О программе»/«Справка» ---
+#     §18: импорт поднят выше проверок — заголовок диалога об ошибке берётся отсюда
+from app_meta import APP_NAME, APP_TITLE, APP_AUTHOR, APP_VERSION
 
 # --- Автоматическое получение прав администратора ---
 def is_admin() -> bool:
@@ -22,33 +27,127 @@ def run_as_admin():
         ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, f'"{script}" {params}', None, 1)
         sys.exit(0)
 
-# --- Проверка зависимостей (до импорта Qt: без PySide6 не работает даже сообщение об ошибке) ---
+# --- §18: проверка версии Python и зависимостей — до импорта Qt, лока экземпляра и UAC ---
+MIN_PYTHON = (3, 15)
+MIN_PYTHON_TEXT = "3.15"
+LAUNCHER_EXE_NAME = "3DSM_Launcher.exe"          # лаунчер (§18): проверяет и ставит зависимости
+LAUNCHER_SCRIPT_NAME = "launcher.pyw"
+REQUIREMENTS_FILE = Path(__file__).resolve().parent / "requirements.txt"
+# pip-имя → имя модуля для import (у большинства совпадает)
+PIP_TO_IMPORT = {"pyside6": "PySide6", "psutil": "psutil", "pillow": "PIL"}
+
+
 def _module_present(name: str) -> bool:
+    """Есть ли модуль (без его импорта: без PySide6 не работает даже сообщение об ошибке)."""
     try:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError):
         return False
 
 
-def _fail_missing_module(module: str):
-    """Сказать, какого модуля не хватает и как его поставить тем же интерпретатором, и выйти."""
-    hint = f'"{sys.executable}" -m pip install {module}'
-    msg = f"Не найден модуль {module}.\nУстановите: {hint}"
+def python_version_problem(version_info=None) -> Optional[str]:
+    """§18: текст проблемы, если Python старее 3.15; None — версия подходит.
+
+    `version_info` подменяется в тестах (по умолчанию — sys.version_info).
+    """
+    info = sys.version_info if version_info is None else version_info
+    if tuple(info[:2]) >= MIN_PYTHON:
+        return None
+    running = ".".join(str(part) for part in tuple(info)[:3])
+    return (f"Требуется Python {MIN_PYTHON_TEXT} или новее, а запущен Python {running}.\n"
+            f"Установите Python {MIN_PYTHON_TEXT}+ и запустите программу снова — "
+            f"лаунчер «{LAUNCHER_EXE_NAME}» проверяет версию Python и зависимости.")
+
+
+def _requirement_entries(requirements_path=None) -> List[Tuple[str, str]]:
+    """§18: пары (pip-имя, имя модуля) из requirements.txt (строки вида `Имя>=версия`).
+
+    `#` — комментарий, строки-ключи (`-r`, `--index-url`) пропускаются; файла нет —
+    список пуст (проверяются хотя бы PySide6 и psutil).
+    """
+    path = Path(requirements_path) if requirements_path is not None else REQUIREMENTS_FILE
+    out: List[Tuple[str, str]] = []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        if not match:
+            continue
+        pip_name = match.group(1)
+        import_name = PIP_TO_IMPORT.get(pip_name.lower(), re.sub(r"[-.]+", "_", pip_name))
+        out.append((pip_name, import_name))
+    return out
+
+
+def missing_dependencies(present=None, requirements_path=None) -> List[Tuple[str, str]]:
+    """§18: чего не хватает — PySide6, psutil и пакеты из requirements.txt.
+
+    `present` подменяется в тестах (по умолчанию — `_module_present`).
+    """
+    present = present or _module_present
+    entries: List[Tuple[str, str]] = [("PySide6", "PySide6"), ("psutil", "psutil")]
+    known = {import_name for _pip, import_name in entries}
+    for pip_name, import_name in _requirement_entries(requirements_path):
+        if import_name not in known:
+            entries.append((pip_name, import_name))
+            known.add(import_name)
+    return [(pip_name, import_name) for pip_name, import_name in entries
+            if not present(import_name)]
+
+
+def missing_dependencies_message(missing: List[Tuple[str, str]]) -> str:
+    """§18: сообщение «не хватает библиотек» + совет запустить лаунчер."""
+    names = ", ".join(pip_name for pip_name, _import_name in missing)
+    return (f"Не найдены зависимости: {names}.\n\n"
+            f'Поставьте их: "{sys.executable}" -m pip install -r "{REQUIREMENTS_FILE}"\n'
+            f"или запустите лаунчер «{LAUNCHER_EXE_NAME}» (или «{LAUNCHER_SCRIPT_NAME}»): "
+            f"он проверит Python {MIN_PYTHON_TEXT}+ и зависимости и установит недостающее.")
+
+
+def _show_fatal(msg: str) -> None:
+    """§18: показать сообщение до старта GUI: stderr → Qt (если есть) → MessageBoxW."""
     print(f"❌ {msg}", file=sys.stderr)
     try:
         # Окно — только если Qt есть и QApplication можно создать:
         # QMessageBox без QApplication роняет процесс.
         from PySide6.QtWidgets import QApplication, QMessageBox
         app = QApplication.instance() or QApplication(sys.argv)
-        QMessageBox.critical(None, "Ошибка", msg)
+        QMessageBox.critical(None, APP_TITLE, msg)
+        return
     except Exception:
         pass
+    if os.name == "nt":
+        try:
+            ctypes.windll.user32.MessageBoxW(None, msg, APP_TITLE, 0x10)
+        except Exception:
+            pass
+
+
+def _fail_missing_dependencies(missing: List[Tuple[str, str]]):
+    """§18: сообщить о нехватке зависимостей (список + совет про лаунчер) и выйти."""
+    _show_fatal(missing_dependencies_message(missing))
     sys.exit(1)
 
 
-for _required_module in ("PySide6", "psutil"):
-    if not _module_present(_required_module):
-        _fail_missing_module(_required_module)
+def _fail_missing_module(module: str):
+    """Сказать, какого модуля не хватает и как его поставить тем же интерпретатором, и выйти."""
+    _fail_missing_dependencies([(module, module)])
+
+
+# §18: сначала версия Python, потом зависимости — обе проверки до импорта Qt и до UAC
+_PYTHON_PROBLEM = python_version_problem()
+if _PYTHON_PROBLEM:
+    _show_fatal(_PYTHON_PROBLEM)
+    sys.exit(1)
+
+_MISSING_DEPENDENCIES = missing_dependencies()
+if _MISSING_DEPENDENCIES:
+    _fail_missing_dependencies(_MISSING_DEPENDENCIES)
 
 import psutil  # noqa: E402
 
@@ -62,8 +161,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer, Signal, QThread, Slot
 from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
 
-# --- Метаданные программы: единый источник для окон «О программе»/«Справка» ---
-from app_meta import APP_NAME, APP_TITLE, APP_AUTHOR, APP_VERSION
+# --- Метаданные программы (`app_meta`) импортированы выше, до проверок (§18) ---
 
 # --- §16: ядро без Qt вынесено в пакет `deployer\` (логика не менялась, импорты относительные) ---
 # Обработчики установки (§7) и удаления + техпроверка (§8) — `deployer\installers.py`

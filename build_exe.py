@@ -18,7 +18,8 @@
     * `--hidden-import PySide6`, `psutil` (+ сторонние модули из AST точки входа);
     * `--add-data "<корень>\\system_requirements.json;."` — справочник требований
       внутри `.exe` (в onefile он читается из `_MEIPASS`, см. `deployer\\system_estimate.py`);
-    * `--icon` из `GitHub\\icon\\*.ico`, если Заказчик положил иконку.
+    * `--icon` из `icon.ico` в корне проекта (§18: PNG→ICO через Pillow) — для обоих `.exe`;
+      `GitHub\\icon\\*.ico` — запасное место, если `icon.ico` в корне нет.
 
 Пакет `deployer\\` попадает в сборку сам — его импортирует `main.pyw`.
 
@@ -88,7 +89,7 @@ LAUNCHER_HIDDEN_IMPORTS = ("tkinter",)
 EXTRA_DATA_FILES = ("system_requirements.json",)
 LAUNCHER_MISSING_TEXT = "launcher.pyw не найден, пропуск"
 
-# Иконка: `--icon` -> корень проекта -> `GitHub\icon\*.ico`.
+# Иконка: `--icon` -> корень проекта (`icon.ico`, §18) -> `GitHub\icon\*.ico`.
 ICON_DIR = Path("GitHub") / "icon"
 ICON_CANDIDATES = ("icon.ico", "app.ico", "logo.ico")
 

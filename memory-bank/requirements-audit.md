@@ -804,3 +804,58 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
   `launcher.pyw` и `3DSM_Launcher.exe` — §18 (B31); иконки `.ico` нет; `*.spec` в `.gitignore`
   добавлен (spec-файлы и так в `build\spec`); B28, B30–B32 не трогались.
 
+### 5.18 §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32 закрыты, 17.12.2026)
+
+* **Иконка (A01).** `GitHub\icon\Иконка менеджера скриптов 3ds Max.png` — 1254×1254, RGB (без
+  альфа-канала), 1.87 МБ. Конвертация Pillow (правило «ИИ не конвертирует» явно разрешено задачей):
+  `icon.ico`, размеры 16/32/48/64/128/256, 131 291 Б. Место — **корень** проекта: `GitHub/` в
+  `.gitignore` (в свежем клоне иконки бы не было), а `build_exe.find_icon` ищет корень **первым** —
+  иконку получают оба `.exe` (`--icon "<корень>\icon.ico"`), лаунчер берёт её для значка окна
+  (`iconbitmap`, Pillow не требуется). PNG не удалялся. `build_exe.py` — правка только docstring.
+* **Лаунчер (A02) — варианты:** (A) PySide6 — сам может отсутствовать (отказ); (B) **выбран**
+  отдельный `launcher.pyw` на tkinter (stdlib + tkinter, по образцам PixForge/ArtFlow); (C) tkinter
+  внутри `main.pyw` — не работает, если PySide6 нет (импорт Qt в начале файла). Только stdlib:
+  `tkinter`, `subprocess`, `threading`, `queue`, `dataclasses`, `importlib.metadata`, `re`.
+  Что умеет: Python ≥ 3.15 (`python_candidates` — `py -3` → текущий → `python` из PATH;
+  `probe_python` → `PythonInfo`; `choose_python`; `python_problem` — понятный текст с найденными
+  версиями); `requirements.txt` (`parse_requirements`: `Имя>=версия`, `#`, `-r`/`--…`, `[extra]`;
+  `spec_satisfied`: `>= > <= < == != ~=` по PEP 440; `collect`/`missing_requirements`); таблица
+  «Пакет / Требуется / Есть / Состояние» (первая строка — Python); кнопки «Проверить снова»,
+  «Установить недостающее» (`pip install --user --upgrade --no-input` только недостающих,
+  `run_pip`: вывод построчно в журнал окна + `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`,
+  нет pip/ошибка → `(False, код)` и подсказка `ensurepip`, не падает), «Запустить» (`launch_plan`:
+  `3Ds_Max_Script_Manager.exe` рядом с лаунчером → иначе `main.pyw` через найденный Python 3.15+
+  (pythonw), иначе `.exe` из `OUT\`/родителя; UAC не просит — его вызывает сама программа),
+  «О программе»/«Справка» (F1, Esc — `app_meta.py`: название/версия/автор, без литералов),
+  значок окна `icon.ico`, CLI `--check`/`--install`/`--version`/`--help`, заголовок
+  «3ds Max Script Manager Launcher» (`f"{APP_TITLE} Launcher"`). Пути — от `__file__`/папки `.exe`.
+* **`main.pyw` (A03).** Импорт `app_meta` поднят выше проверок; `python_version_problem` (Python
+  < 3.15 → текст + совет лаунчера), `missing_dependencies` (PySide6, psutil + `requirements.txt`),
+  `missing_dependencies_message` (список, `pip install -r`, совет `3DSM_Launcher.exe`/`launcher.pyw`),
+  `_show_fatal` (stderr → QMessageBox если Qt есть → MessageBoxW, заголовок `APP_TITLE`),
+  `_fail_missing_dependencies`, обёртка `_fail_missing_module` (прежнее имя сохранено),
+  `_module_present` на месте. Обе проверки — до импорта Qt, лока экземпляра и `run_as_admin()`.
+  Логика установки/удаления/вкладок не менялась.
+* **Сборщик (A04).** `build_exe.py --dry-run --no-pause`: **2 цели** —
+  `3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6 psutil`, `--add-data
+  system_requirements.json;.`) и `3DSM_Launcher.exe` (`--hidden-import tkinter`), у обеих
+  `--icon "<корень>\icon.ico"`; «launcher.pyw не найден» больше не печатается; `OUT\`, `build\`
+  не создавались (фактическая сборка — §19).
+* **Проверено (§18).** `test\_check18.py` — **114/114** (ICO-заголовок/размеры, PNG цел; лаунчер
+  импортируется без PySide6 и без tkinter, метаданные из `app_meta`; разбор requirements,
+  спек-операторы, `collect` на подменах и на реальных пакетах; Python 3.14/3.15, `probe_python`,
+  `detect_pythons`; `pip_command`, `run_pip` без реального pip; `launch_plan`/`app_source_path`;
+  CLI `--check`/`--version`/`--help` и лог; `main.pyw` — `python_version_problem((3,10,4))`,
+  `missing_dependencies` с подменой `present` и своим `requirements.txt`, текст сообщения,
+  `sys.exit(1)`, порядок «проверки до `run_as_admin()`», `APP_VERSION` = 1.0; `build_exe --dry-run`
+  — 2 цели + иконка, `OUT\` пуст). `test\_smoke18.py` — **38/38** (окно tkinter: заголовок,
+  значок, таблица 3 строки, кнопки и их состояния, журнал, «О программе»/«Справка»
+  открываются/закрываются, F1/Esc, сценарии «нет psutil» и «Python 3.14», `run_app` с подменой
+  `launch_app`). Регресс: главное окно `main.pyw` offscreen — 5 вкладок, «О программе»/«Справка»,
+  `1.0`. Временные тесты (`_check18`, `_smoke18`, `_regress18_tmp`), каталоги `test\sdm18_*`,
+  `__pycache__` удалены.
+* **Не делалось / осталось:** фактическая сборка `.exe` и запуск `3DSM_Launcher.exe` — §19;
+  `screenshots\` не наполнялся; PNG без альфа-канала — иконка непрозрачная (как исходник);
+  `~=` реализовано по PEP 440 (совместимость до последнего компонента); маркеры/лок
+  единственного экземпляра для лаунчера не делались (не требуется задачей).
+

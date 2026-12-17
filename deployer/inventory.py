@@ -27,9 +27,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-import installers
-import registry_store
-from installers import Target
+from . import installers
+from . import registry_store
+from .installers import Target
 
 # Подписи видов компонентов для таблицы «Установленные»
 KIND_LABELS = {

@@ -48,7 +48,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-import compat
+from . import compat
 from app_meta import APP_AUTHOR, APP_NAME, APP_TITLE, APP_VERSION
 
 # --- Типы компонентов окружения -------------------------------------------------------

@@ -11,6 +11,7 @@ github_config.py
 *.exe
 *.msi
 *.zip
+*.spec
 OUT/
 build/
 dist/

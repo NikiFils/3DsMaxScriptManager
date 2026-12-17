@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-import max_versions
+from . import max_versions
 
 DISCLAIMER = ("Оценка по справочнику системных требований Autodesk и данным этого "
               "компьютера — не гарантия работы.")
@@ -124,7 +124,16 @@ VIRTUAL_GPU_KEYWORDS: Tuple[str, ...] = (
 _DWORD_TRUST_LIMIT = 2 ** 31
 
 # --- Справочник требований ---------------------------------------------------------------
-REQUIREMENTS_FILE = Path(__file__).resolve().parent / "system_requirements.json"
+def _requirements_dir() -> Path:
+    """Где лежит справочник: в собранном `.exe` — папка распаковки `_MEIPASS` (§16),
+    в исходниках — корень проекта (на уровень выше пакета `deployer`)."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        return Path(bundle)
+    return Path(__file__).resolve().parent.parent
+
+
+REQUIREMENTS_FILE = _requirements_dir() / "system_requirements.json"
 REQUIREMENTS_SCHEMA = 1
 
 

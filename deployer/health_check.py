@@ -32,9 +32,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import inventory
-import registry_store
-from installers import Target
+from . import inventory
+from . import registry_store
+from .installers import Target
 
 # --- Статусы проверки ------------------------------------------------------------------
 STATUS_LOADED = "loaded"

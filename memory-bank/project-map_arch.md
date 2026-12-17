@@ -281,3 +281,28 @@ C/D/E; вердикты 2024/2022/2014 — потянет, 2020 — нет да�
 | `max_versions.py` | §10 (B16): матрица `KNOWN_VERSIONS` 9.0/9 … 29.0/2027, переводы номер↔год, битность, локали (LCID), кандидаты путей; без Qt | Cline (по задаче) |
 | `single_instance.py` | §14: именованный мьютекс `CreateMutexW`, `SingleInstanceLock`, `default_name`, `show_already_running`; без Qt | Cline (по задаче) |
 | `log_manager.py` | §14: `data_dir()`, `log_dir()`, `append`, `rotate`, `session_marker`/`append_marker`; без Qt | Cline (по задаче) |
+
+## §16: перенос в пакет `deployer\` (перенесено 17.12.2026, задача §16)
+
+Дословно из `project-map.md` §1 и §2 перед сокращением до лимита 12 КБ:
+
+**Разделение «код» / «контент» / «архив»:** код — `main.pyw` (1582 стр.), `system_estimate.py`
+(963), `installers.py` (936), `scene_analysis.py` (882), `environment_scan.py` (684),
+`max_detect.py` (642), `health_check.py` (408), `inventory.py` (372), `compat.py` (284),
+`max_versions.py` (251), `registry_store.py` (174), `single_instance.py` (112), `log_manager.py`
+(103), `maxdrop.py` (92), `app_meta.py`, `templates\*.py`; данные — `system_requirements.json`
+(справочник требований Autodesk, 6 КБ); контент — только `test\_скрипты на тест\` (4 файла);
+архив — `old\` — **только чтение** (`.clinerules\workflow.md`).
+
+| Точка входа | `main.pyw` (1582 стр.) + ядро без Qt: `system_estimate.py` 963, `installers.py` 936, `scene_analysis.py` 882, `environment_scan.py` 684, `max_detect.py` 642, `health_check.py` 408, `inventory.py` 372, `compat.py` 284, `max_versions.py` 251, `registry_store.py` 174, `single_instance.py` 112, `log_manager.py` 103, `maxdrop.py` 92 |
+
+Примечание §16 (не дословно): размеры — на момент §15; сами модули с §16 лежат в пакете
+`deployer\` (логика не менялась, импорты относительные), `system_estimate.REQUIREMENTS_FILE` =
+`<корень>\system_requirements.json` (в собранном `.exe` — `sys._MEIPASS`), `main.pyw` в корне.
+
+
+Строки `project-map.md` §4 (дословно, ужаты при §16 для лимита 12 КБ):
+
+| `main.pyw` | деплойер + окна «О программе»/«Справка»; §8–§14 — удаление, совместимость, перетаскивание, лок экземпляра, логи, детект версий; вкладки «📦 Скрипты», «🌍 Окружение Max», «🎬 Анализ сцены», «🩺 Проверка работоспособности»; §13 — вкладка «🖥 Оценка системы» (`ESTIMATE_COLUMNS`, `estimate_version`, `system_summary`, `estimate_verdict`, `estimate_table`, `scene_estimate_label`/`scene_estimate_view`, `refresh_estimate_versions`, `refresh_system_estimate`, `on_estimate_version_changed`, `run_system_estimate`, `run_scene_estimate`); подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `system_estimate.py` | §13 (B20): оценка системы без Qt — `SystemInfo`/`GpuInfo`/`DiskInfo`, `collect_system` (psutil + platform + реестр), `is_virtual_gpu`, `read_gpu_registry`/`gpus_from_entries`, `load_requirements`/`available_versions`/`requirements_for`, `estimate_for_max` (ok/tight/low/unknown + `CheckDetail`), `estimate_for_scene` (`SceneEstimate`, `heavy_subsystems`), `format_system_estimate`/`format_scene_estimate` | Cline (по задаче) |
+

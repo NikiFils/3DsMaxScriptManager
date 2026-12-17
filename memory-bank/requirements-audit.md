@@ -759,3 +759,48 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
      `3DSM_launcher.pyw` (или `3DSM_launcher.exe`)»; `APP_VERSION` не менять.
   Зависимости: §17 после §16 (нужен `.exe` для релиза); §19 после §18 (нужно имя лаунчера);
   §18 и §16 независимы (сборка лаунчера — тем же сборщиком).
+
+### 5.17 §16: уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 — частично, 17.12.2026)
+
+* **Перенос без изменения логики.** 13 корневых модулей (`installers`, `registry_store`,
+  `inventory`, `compat`, `environment_scan`, `health_check`, `log_manager`, `max_detect`,
+  `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`, `system_estimate`) переехали
+  в пакет `deployer\` (`git mv`, история сохранена) + новый `deployer\__init__.py` (описание
+  пакета). Импорты внутри пакета — относительные: `from . import compat`, `from . import
+  registry_store`, `from . import inventory`, `from . import installers`, `from . import
+  max_versions`, `from . import environment_scan`, `from . import max_detect`, `from .installers
+  import Target`; `environment_scan` берёт `app_meta` из корня (абсолютный импорт). `main.pyw`:
+  `from deployer.installers import Target, MzpInstaller, install_file, uninstall_record,
+  verify_install`, `from deployer.inventory import KIND_LABELS, scan_installed, remove_foreign`,
+  `from deployer import registry_store, compat, maxdrop, single_instance, log_manager,
+  max_detect, environment_scan, scene_analysis, health_check, system_estimate`; `app_meta` — в
+  корне. Тела функций не менялись (кроме пути справочника, см. ниже).
+* **Путь справочника.** `system_estimate.REQUIREMENTS_FILE` был `Path(__file__).parent /
+  "system_requirements.json"` — после переезда это была бы папка `deployer\`. Введена
+  `_requirements_dir()`: `sys._MEIPASS` в собранном `.exe` (файл кладётся `--add-data
+  system_requirements.json;.`), иначе `Path(__file__).resolve().parent.parent` — корень проекта.
+  `load_requirements()`/`available_versions()` не менялись.
+* **Сборщик `build_exe.py` (корень) — на основе кита `_exe\build_exe.py`** (взята логика:
+  `MIN_PYTHON=(3,10)` + перезапуск через `py -3`, `--dry-run` не создаёт ни папок, ни лога,
+  `OUT\build.log`, повтор при `0xC0000142`, `child_env()` без PYTHONHOME/PYTHONPATH, pip не
+  вызывает, `--clean-all`, `--onedir`, `--windowed/--console`, `--hidden-import`, `--collect-all`,
+  `--no-pause`). Отличия (цели фиксированы под проект): `main.pyw` →
+  `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, hidden-import `PySide6`, `psutil` + сторонние
+  из AST точки входа, `--add-data "<корень>\system_requirements.json;."`), `launcher.pyw` →
+  `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»; появится в §18),
+  иконка: `--icon` → корень → `GitHub\icon\*.ico` (сейчас там только PNG — без иконки),
+  `--only app|launcher|both`, `--name`, `--root` (по умолчанию папка скрипта, `__file__`),
+  flet-правила и автопоиск `*.pyw` убраны как ненужные. `build.bat` (корень, ASCII-only) —
+  двойной клик → `py -3 build_exe.py`, аргументы пробрасываются.
+* **Проверено (§16).** `py -3 -B` импорт всех 13 модулей `deployer.*` + `app_meta` (Qt не
+  импортирован), `REQUIREMENTS_FILE` найден, версии справочника 2024/2023/2022/2021/2014,
+  `estimate_for_max("2024")` → «потянет»; `py -3 -B build_exe.py --dry-run --no-pause` →
+  1 цель (`3Ds_Max_Script_Manager.exe`, `--windowed`, hidden-import 2, add-data 1) + «launcher.pyw
+  не найден, пропуск»; `OUT\`, `build\` не созданы. Адаптированные копии прежних тестов
+  (в `test\`, удалены после прогона): `_check12` — 123/123, `_check13` — 145/145, `_smoke12` —
+  53/54 (S1 «вкладок 4» — известный, тест §12 не правился после §13), `_smoke13` — 48/48.
+  Временные файлы и `test\sdm12_*` удалены.
+* **Не делалось / осталось:** фактическая сборка `.exe` и проверка запуска — §19 (B29 — частично);
+  `launcher.pyw` и `3DSM_Launcher.exe` — §18 (B31); иконки `.ico` нет; `*.spec` в `.gitignore`
+  добавлен (spec-файлы и так в `build\spec`); B28, B30–B32 не трогались.
+

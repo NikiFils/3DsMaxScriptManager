@@ -1,104 +1,96 @@
-# Отчёт §15 — Аудит стартового пакета (exe/GitHub/лаунчер) + план §16–§19
+# Отчёт §16 — уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat`
 
-> **Scope Warning:** изменено/создано > 5 файлов — `memory-bank/starter-kit-audit.md` (новый,
-> 28.9 КБ), `memory-bank/requirements-audit.md` (§5.16), `memory-bank/backlog.md` (B29–B32),
-> `memory-bank/changelog.md` + `changelog_arch.md`, `memory-bank/project-map.md` +
-> `project-map_arch.md`, `.gitignore`, `_exchange/report.md`. Код не менялся; `APP_VERSION`
-> = 1.0; `OUT\`, `GitHub\`, `screenshots\` пусты; стартовый пакет не изменён.
+> **Scope Warning:** изменено/создано > 5 файлов: 13 модулей переехали в `deployer\` (+ `__init__.py`),
+> `main.pyw`, `build_exe.py`, `build.bat`, `.gitignore`, память (`project-map.md` + архив,
+> `backlog.md` + архив, `changelog.md`, `requirements-audit.md`), `_exchange\report.md`.
+> `APP_VERSION` = 1.0; `OUT\` пуст (сборка `.exe` не выполнялась); `old\`, `test\` не тронуты;
+> `стартовый пакет на изучение\` не тронут.
 
 ## 0. Pre-flight
 
-Трассировка: `стартовый пакет на изучение\` — 48 файлов / 373 235 Б, 5 папок (`_exe` 7,
-`_github-kit` 17, `_Starter-kit` 21, `wrk` 2, `примеры из других программ` 4). Прочитаны
-`_exe\build_exe.py` (972 стр.), `README.md` (19 КБ), `.clinerules`, `.bat`/`.ps1`;
-`_github-kit\github_config.py` (149 стр.), `README.md` (30 КБ), `.clinerules`,
-`INSTRUCTIONS_FOR_*`, `screenshot*.py`, `templates\*`, `icon\README.md`; `_Starter-kit\`
-(`templates\*` — сверка SHA-256 с нашими: совпали 5/5; `workflow.md` в проекте новее);
-`wrk\`; примеры — `ArtFlow_launcher.pyw` (923 стр.), `PixForge_launcher.pyw` (958),
-`build_exe.py` (586), `ArtFlow_launcher.spec`. Конфликты: лимиты памяти —
-`changelog.md` 12 166 Б и `project-map.md` 12 154 Б у потолка 12 288 Б, `backlog.md`
-6 518 Б; поэтому **сначала** архивы (`changelog_arch.md` +§13 дословно;
-`project-map_arch.md` +12 строк §4), потом сокращение и правки. Наш `.clinerules\workflow.md`
-и `.gitignore` от набора отличаются — не перезаписывались. Стартовый пакет в git не
-входил (`?? стартовый пакет…`) → добавлен в `.gitignore`. Варианты (по 4 на каждую цель,
-сравнение — `starter-kit-audit.md` §6): сборка — (A) кит `_exe\` **выбран**, (B) свой
-сборщик по образцу PixForge, (C) ручной PyInstaller/`.spec`, (D) GitHub Actions;
-выкладка — (A) `_github-kit\` + `gh release create` **выбран**, (B) токен в URL remote,
-(C) REST API вручную, (D) `.exe` в git; лаунчер — (A) отдельная программа на tkinter по
-образцам ArtFlow/PixForge **выбран**, (B) на PySide6, (C) `.bat`/`.ps1`, (D) только
-предупреждение в `main.pyw`.
+Трассировка: `main.pyw:68–102` (импорты `installers`, `registry_store`, `inventory`, `compat`,
+`maxdrop`, `single_instance`, `log_manager`, `max_detect`, `environment_scan`, `scene_analysis`,
+`health_check`, `system_estimate`; `app_meta` — из корня), межмодульные импорты в 7 файлах
+(`environment_scan`, `health_check`, `installers`, `inventory`, `max_detect`, `scene_analysis`,
+`system_estimate`), `system_estimate.py:127` (`REQUIREMENTS_FILE = Path(__file__).parent / …`),
+`test\_check12/_check13/_smoke12/_smoke13.py` (прямые импорты модулей; `main.pyw` грузится
+`spec_from_file_location`, `run_as_admin` обходится подменой `IsUserAnAdmin`), кит
+`_exe\build_exe.py` (972 стр.: автопоиск `*.pyw`, лончер → `<Имя>_launcher.exe`, `--add-data`
+нет). Конфликты: (1) `__file__` у `system_estimate` после переезда указывал бы на `deployer\` —
+путь справочника поправлен; (2) старые тесты импортируют модули по прежним именам — `test\`
+не правится, поэтому сделаны адаптированные копии (прогнаны, удалены); (3) кит сам ищет
+лончер и зовёт его `<Имя>_launcher.exe`, задача требует `3DSM_Launcher.exe` из `launcher.pyw` —
+цели заданы явно. Варианты сборщика: (A) копия кита «как есть» — нет `--add-data`, имя лончера
+не то; (B) **выбран** — `build_exe.py` в корне, адаптация кода кита (взяты `MIN_PYTHON` +
+перезапуск `py -3`, `--dry-run` без следов на диске, `OUT\build.log`, повтор при `0xC0000142`,
+`child_env`, pip не вызывает; цели фиксированные, `--add-data` и иконка `GitHub\icon\*.ico`
+добавлены); (C) сборщик с нуля — теряется проверенная обвязка. Перенос: (A) **выбран**
+`git mv` + относительные импорты; (B) копия + старые обёртки — дубли; (C) `sys.path`-хак —
+неявный импорт.
 
 ## 1. Что изменено
 
 | Файл | Что |
 |---|---|
-| `memory-bank\starter-kit-audit.md` (новый) | карта пакета по папкам (что за файлы, как устроены); разбор лаунчеров/сборщиков; варианты + выбор; карта «что откуда брать»; факты pyinstaller/gh/доступа; риски; план §16–§19 |
-| `memory-bank\requirements-audit.md` | §5.16: аудит + план §16–§19 (B29–B32), риски, зависимости задач |
-| `memory-bank\backlog.md` | B29 (§16 сборка .exe), B30 (§17 GitHub), B31 (§18 лаунчер), B32 (§19 предупреждение); B28 не тронута; 7 954 Б ≤ 8 КБ |
-| `memory-bank\changelog.md` / `changelog_arch.md` | запись §15 сверху; §13 дословно → архив (9 632 Б); ссылка на архив обновлена |
-| `memory-bank\project-map.md` / `project-map_arch.md` | `стартовый пакет на изучение\` (только чтение), `starter-kit-audit.md`, строка сборки `.exe`, `.gitignore`, §9, §10 п.8; 12 строк §4 дословно → архив (11 566 Б) |
-| `.gitignore` | + `стартовый пакет на изучение/` (пакет в git не идёт) |
+| `deployer\` (новый пакет) | `git mv` 13 модулей: `installers`, `registry_store`, `inventory`, `compat`, `environment_scan`, `health_check`, `log_manager`, `max_detect`, `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`, `system_estimate` + `__init__.py` (описание пакета). Импорты внутри: `environment_scan.py:51`, `health_check.py:35–37`, `installers.py:32,34`, `inventory.py:30–32`, `max_detect.py:40`, `scene_analysis.py:47–48`, `system_estimate.py:40` — `from . import …` / `from .installers import Target`; `app_meta` — из корня |
+| `deployer\system_estimate.py:126–137` | `_requirements_dir()`: в `.exe` — `sys._MEIPASS`, иначе корень (`parent.parent`); `REQUIREMENTS_FILE` — там; логика оценки не менялась |
+| `main.pyw:68–103` | `from deployer.installers import …`, `from deployer.inventory import …`, `from deployer import …`; `from app_meta import …` без изменений |
+| `build_exe.py` (корень, новый) | `main.pyw` → `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6`, `psutil`, `--add-data "<корень>\system_requirements.json;."`), `launcher.pyw` → `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»), иконка `GitHub\icon\*.ico` (сейчас только PNG — без иконки), `--dry-run` (ничего не создаёт), `--only`, `--onedir`, `--clean-all`, `--no-pause`, `--name`, `--root`; пути — `__file__`/`pathlib` |
+| `build.bat` (корень, новый) | двойной клик → `py -3 build_exe.py`, аргументы пробрасываются; ASCII-only |
+| `.gitignore:14` | + `*.spec` (`__pycache__/`, `*.pyc` уже были) |
+| `memory-bank\*` | `project-map.md` + `project-map_arch.md` (§16 дословно); `backlog.md` (B29 — «очередь (частично)») + `backlog_arch.md` (история §8–§15 дословно); `changelog.md` (§16); `requirements-audit.md` §5.17 |
 | `_exchange\report.md` | этот отчёт |
 
 ## 2. Почему так
 
-* **Кит, а не свой код:** `_exe\build_exe.py` уже умеет автопоиск `main.pyw`, `--windowed`,
-  hidden-import из AST (`PySide6`, `psutil`), `--dry-run`, `OUT\build.log`, повтор при
-  `0xC0000142`; правило кита запрещает обход. Свой сборщик (как в примере PixForge) —
-  дублирование с зашитыми именами.
-* **Выкладка — только `gh release create`:** `.exe` в git нельзя; токен — из `.env`/`GITHUB_TOKEN`
-  → `GH_TOKEN` (`github_config.py`), в логи только `masked()`.
-* **Лаунчер на tkinter:** он нужен ровно тогда, когда PySide6 не установлен; tkinter —
-  часть Python, 0 новых зависимостей, код-образец (ArtFlow/PixForge) есть.
-* **Сначала архивы, потом сокращение** — правило лимитов: `changelog_arch.md` и
-  `project-map_arch.md` пополнены дословно, потом живые файлы сокращены/дополнены.
-* **Пакет — только чтение:** ничего не запускалось, `.env` не печатался (только имена
-  ключей), `old\`/`test\` не тронуты, `.py`/`.dlo…` (B27/B28) не трогались.
+* **Перенос без изменения логики:** `git mv` сохраняет историю; внутри пакета — относительные
+  импорты, снаружи остаётся только `app_meta` (в корне, как требует задача). Тела функций не
+  менялись; единственная неизбежная правка — путь справочника: после переезда
+  `Path(__file__).parent` — это `deployer\`, и `system_estimate` не нашёл бы
+  `system_requirements.json`.
+* **Сборщик — адаптация кита:** у кита нет `--add-data` (риск §9.1 аудита: в `.exe` оценка
+  системы сказала бы «нет данных»), а лончер зовётся `<Имя>_launcher.exe`; задача требует
+  `3DSM_Launcher.exe` и `3Ds_Max_Script_Manager.exe`. Взята проверенная обвязка кита, убраны
+  flet-правила и автопоиск `*.pyw` (для проекта лишние), добавлены `--add-data`, иконка из
+  `GitHub\icon\*.ico`, фиксированные цели.
+* **Иконка:** в `GitHub\icon\` только PNG; ИИ PNG в ICO не конвертирует (правило `_github-kit`) —
+  сборка без иконки молча; положит Заказчик `.ico` — подхватится.
+* **Тесты:** `test\` не правится (правило) — сделаны временные копии с `from deployer import …`,
+  прогнаны и удалены; старые файлы на месте.
 
 ## 3. Как проверено
 
-* **Факты (только чтение):** Python 3.15.2 (`C:\Python315\python.exe`); `pyinstaller`
-  **6.22.3** установлен в 3.15.2 (`pip show`, код 0; `find_spec('PyInstaller')` → True);
-  `PySide6` 6.12.1, `psutil` 7.2.2; `gh` **2.105.0** → `gh auth status`: «Logged in to
-  github.com account NikiFils (keyring)», active; `git` есть, `remote` нет, ветка `master`;
-  Pillow импортируется; `uppercut-windows-window-capture` установлен.
-* **Доступ к `_github-kit`:** `.env` есть (84 Б), ключ только `REMOTE_PC_MCP_TOKEN`;
-  `GITHUB_TOKEN` не задан → `github_config.run_gh()` вернёт «Токен не задан» (для §17:
-  `gh` уже авторизован через keyring, либо PAT в `GitHub\.env`). Токены не выводились.
-* **Стартовый пакет не изменён:** 48 файлов / 373 235 Б / SHA-256 свода
-  `6222eee2cb9b5b11f6248f7c9983c4c562ad2e471300af94f24ccc3018bda486` — до и после аудита
-  совпал; `OUT\`, `GitHub\`, `screenshots\` — пусты; `APP_VERSION` = 1.0 (не менялся).
-* **Лимиты памяти:** backlog 7 954 Б (≤ 8 192), changelog 9 632 Б, project-map 11 566 Б
-  (≤ 12 288); архивы пополнены дословно до сокращения.
-* **Сверка шаблонов:** `_Starter-kit\templates\*` = наши `templates\*` (SHA-256, 5/5).
-* Временные файлы проверок (`_tmp_*.py/.txt`) удалены; `git status --short` — пусто.
+* Headless: все 13 модулей `deployer.*` импортируются, `PySide6` не импортирован,
+  `se.REQUIREMENTS_FILE` = `<корень>\system_requirements.json` (есть), версии справочника
+  `['2024','2023','2022','2021','2014']`, `estimate_for_max("2024")` → «потянет».
+* `py -3 -B build_exe.py --dry-run --no-pause`: 1 цель — `main.pyw` →
+  `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6`,
+  `--hidden-import psutil`, `--add-data "<корень>\system_requirements.json;."`) + «launcher.pyw
+  не найден, пропуск»; `OUT\`, `build\` не созданы; `APP_VERSION` = 1.0; `py_compile` без ошибок.
+* Прежние тесты (адаптированные копии в `test\`, удалены): `_check12` **123/123**, `_check13`
+  **145/145**, `_smoke12` **53/54** (S1 «вкладок 4» — известный: тест §12 не правился после §13),
+  `_smoke13` **48/48** — не хуже, чем было.
+* Уборка: `__pycache__` (корень, `deployer\`, `test\`) удалён, `test\sdm12_*` удалён, `_tmp_*`
+  удалены; `git status --short` — пусто (после коммита).
 
 ## 4. Ручная проверка
 
-1. Открыть `memory-bank\starter-kit-audit.md` — §6 варианты, §7 «что откуда брать», §8 факты.
-2. `py -3 -m pip show pyinstaller` → 6.22.3; `gh --version` → 2.105.0; `gh auth status` →
-   NikiFils.
-3. `git log --oneline -3` — коммит §15; `git status --short` — пусто.
+1. `py -3 -B build_exe.py --dry-run --no-pause` — команда сборки + пропуск лончера.
+2. `py -3 main.pyw` → UAC → окно, 5 вкладок (регресса нет).
+3. `git log --oneline -2` — коммит §16; `git status --short` — пусто; `OUT\` пуст.
 
 ## 5. Не делалось / осталось
 
-* **Не реализовывались** (по задаче): сборка `.exe`, выкладка на GitHub, лаунчер,
-  правки `main.pyw`; `OUT\`, `GitHub\`, `screenshots\` не наполнялись; CI не добавлялся.
-* **Решить до §16:** нет `--add-data` у kit-сборщика → `system_requirements.json` в `.exe`
-  (рекомендация: в скопированном `_exe\build_exe.py` автодобавлять `--add-data "<корень>\*.json;."`);
-  имя `.exe` (`3Ds_Max_Script_Manager.exe` или `--name 3DSM`); иконки нет (`.ico` кладёт
-  Заказчик); в `.gitignore` нет `*.spec` (добавить); `python-ci.yml` ищет `test_*.py` —
-  наши тесты `test\_check*.py` в `.gitignore` (шаг CI будет пропущен — нужен ли CI?).
-* **Решить до §17:** имя репозитория (без пробелов); токен — `gh` через keyring или PAT в
-  `GitHub\.env`; `GitHub/` убрать из `.gitignore`, если он станет частью репозитория; тег
-  релиза (`v1.0` или `v1.0.0`); скриншоты — отдельной подзадачей.
-* **Решение Заказчика:** кнопка «Запустить» в лаунчере (как у PixForge) или только
-  установка (как у ArtFlow).
-* `APP_VERSION` 1.0 не менялась; поднимать — только Заказчику перед релизом.
+* **Фактическая сборка `.exe` не выполнялась** (по задаче) — `OUT\` пуст; сборка и проверка
+  запуска `.exe` — §19 (B29 — частично).
+* `launcher.pyw` ещё нет (B31, §18) — `3DSM_Launcher.exe` появится вместе с ним; dry-run уже
+  печатает «launcher.pyw не найден, пропуск».
+* Иконки `.ico` нет (в `GitHub\icon\` только PNG) — сборка без иконки; решение Заказчика.
+* B28, B30–B32 не трогались; `APP_VERSION` не менялась.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: memory-bank/starter-kit-audit.md (новый), memory-bank/requirements-audit.md, memory-bank/backlog.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, .gitignore, _exchange/report.md
-VALIDATION: 48 файлов / 373 235 Б / SHA-256 6222eee2… совпал до и после; pyinstaller 6.22.3 (3.15.2), gh 2.105.0 (auth: NikiFils), git есть (remote нет, master); лимиты: backlog 7 954 / changelog 9 632 / project-map 11 566 Б; OUT\GitHub\screenshots пусты; токены не выводились; временные файлы удалены
-NEXT_ACTION: Заказчик решает 3 вопроса для §16–§18 (имя репозитория, иконка .ico, кнопка «Запустить» в лаунчере) и запускает §16 — сборку .exe китом `_exe\`
+CHANGED_FILES: deployer/ (13 модулей + __init__.py), main.pyw, build_exe.py, build.bat, .gitignore, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/requirements-audit.md, _exchange/report.md, _exchange/task.md (текст задачи §16 от Заказчика — в коммите)
+VALIDATION: 13 модулей deployer.* импортируются (Qt не импортирован); REQUIREMENTS_FILE = корень (найден); оценка 2024 — «потянет»; build_exe.py --dry-run --no-pause → 1 цель 3Ds_Max_Script_Manager.exe (--windowed, --hidden-import PySide6, psutil, --add-data system_requirements.json;.) + «launcher.pyw не найден, пропуск»; тесты: _check12 123/123, _check13 145/145, _smoke12 53/54 (известный S1), _smoke13 48/48; OUT/ и build/ не созданы; APP_VERSION = 1.0; временные файлы удалены
+NEXT_ACTION: Заказчик запускает §17 (выкладка на GitHub) или §18 (лаунчер launcher.pyw); фактическая сборка .exe — §19; по желанию — положить .ico в GitHub\icon\
 ---END---

@@ -15,6 +15,33 @@
 
 ## Записи
 
+## 17.12.2026 — §16: уборка корня, пакет `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)
+
+* **Уборка корня:** `__pycache__\` удалён; `.gitignore` (`__pycache__/`, `*.pyc` уже были) +
+  `*.spec`; `стартовый пакет на изучение\` не трогался.
+* **Пакет `deployer\` (логика не менялась):** `git mv` 13 модулей — `installers`,
+  `registry_store`, `inventory`, `compat`, `environment_scan`, `health_check`, `log_manager`,
+  `max_detect`, `max_versions`, `maxdrop`, `scene_analysis`, `single_instance`,
+  `system_estimate` + новый `__init__.py`; внутри относительные импорты (`from . import ...`,
+  `from .installers import Target`), `app_meta` — по-прежнему из корня. `system_estimate`:
+  `REQUIREMENTS_FILE` = `<корень>\system_requirements.json` (`_requirements_dir()`: в `.exe` —
+  `sys._MEIPASS`). `main.pyw` — `from deployer import ...`; `app_meta` в корне.
+* **Сборщик:** `build_exe.py` (корень; адаптация кита `_exe\build_exe.py`): `main.pyw` →
+  `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, `--hidden-import PySide6`, `psutil`,
+  `--add-data "<корень>\system_requirements.json;."`), `launcher.pyw` →
+  `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»), иконка из
+  `GitHub\icon\*.ico` (сейчас только PNG — без иконки), `--dry-run`, лог `OUT\build.log`,
+  повтор при `0xC0000142`, pip не вызывает, пути — `__file__`/`pathlib`. `build.bat` —
+  двойной клик → `py -3 build_exe.py` (ASCII-only). Сборка `.exe` не выполнялась, `OUT\` пуст (§19).
+* **Проверено:** headless-импорт 13 модулей `deployer.*` (Qt не импортирован), справочник
+  найден, оценка 2024 — «потянет»; `build_exe.py --dry-run --no-pause` — одна цель + пропуск
+  лончера; адаптированные копии прежних тестов (`test\`, удалены): `_check12` 123/123,
+  `_check13` 145/145, `_smoke12` 53/54 (S1 «вкладок 4» — известный), `_smoke13` 48/48.
+* Память: `project-map.md` (+архив), `backlog.md` (B29 — частично; история §8–§15 в
+  `backlog_arch.md`), `requirements-audit.md` §5.17, `changelog.md`. Коммит §16; `old\`, `test\`
+  не в коммите.
+
+
 ## 17.12.2026 — §15: аудит стартового пакета (exe / GitHub / лаунчер) + план §16–§19
 
 * **Аудит `стартовый пакет на изучение\` (48 файлов, 373 235 Б) — только чтение, ничего не

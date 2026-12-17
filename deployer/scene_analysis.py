@@ -44,8 +44,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-import environment_scan
-import max_detect
+from . import environment_scan
+from . import max_detect
 
 # --- Имена файлов и значения по умолчанию ---------------------------------------------
 BATCH_EXE_NAME = "3dsmaxbatch.exe"

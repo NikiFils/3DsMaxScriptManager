@@ -65,41 +65,42 @@ from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
 # --- Метаданные программы: единый источник для окон «О программе»/«Справка» ---
 from app_meta import APP_NAME, APP_TITLE, APP_AUTHOR, APP_VERSION
 
-# --- Обработчики установки (§7) и удаления + техпроверка (§8): ядро без Qt — `installers.py` ---
-from installers import Target, MzpInstaller, install_file, uninstall_record, verify_install
+# --- §16: ядро без Qt вынесено в пакет `deployer\` (логика не менялась, импорты относительные) ---
+# Обработчики установки (§7) и удаления + техпроверка (§8) — `deployer\installers.py`
+from deployer.installers import Target, MzpInstaller, install_file, uninstall_record, verify_install
 
-# --- Реестр установленного (§8): атомарная запись — `registry_store.py` ---
-import registry_store
+# Реестр установленного (§8): атомарная запись — `deployer\registry_store.py`
+from deployer import registry_store
 
-# --- Скан установленного (B17) и удаление «чужого» (§8): ядро без Qt — `inventory.py` ---
-from inventory import KIND_LABELS, scan_installed, remove_foreign
+# Скан установленного (B17) и удаление «чужого» (§8): ядро без Qt — `deployer\inventory.py`
+from deployer.inventory import KIND_LABELS, scan_installed, remove_foreign
 
-# --- Совместимость с выбранной версией Max (§9, B15): предупреждение, не запрет — `compat.py` ---
-import compat
+# Совместимость с выбранной версией Max (§9, B15): предупреждение, не запрет — `deployer\compat.py`
+from deployer import compat
 
-# --- Перетаскивание файлов в окно Max (§9, B15): подготовка папки — `maxdrop.py` ---
-import maxdrop
+# Перетаскивание файлов в окно Max (§9, B15): подготовка папки — `deployer\maxdrop.py`
+from deployer import maxdrop
 
-# --- Один экземпляр программы (§14, B23-остаток): именованный мьютекс — `single_instance.py` ---
-import single_instance
+# Один экземпляр программы (§14, B23-остаток): именованный мьютекс — `deployer\single_instance.py`
+from deployer import single_instance
 
-# --- Логи: дописывание и ротация по размеру (§14, B23-остаток) — `log_manager.py` ---
-import log_manager
+# Логи: дописывание и ротация по размеру (§14, B23-остаток) — `deployer\log_manager.py`
+from deployer import log_manager
 
-# --- Детект Max: отсев по имени папки, обход дисков с логами (§14, B25) — `max_detect.py` ---
-import max_detect
+# Детект Max: отсев по имени папки, обход дисков с логами (§14, B25) — `deployer\max_detect.py`
+from deployer import max_detect
 
-# --- Окружение 3ds Max (B19, §11): рендеры, плагины, мосты, софт, патчи — `environment_scan.py` ---
-import environment_scan
+# Окружение 3ds Max (B19, §11): рендеры, плагины, мосты, софт, патчи — `deployer\environment_scan.py`
+from deployer import environment_scan
 
-# --- Анализ сцены .max (B18, §12): 3dsmaxbatch.exe + MAXScript-зонд — `scene_analysis.py` ---
-import scene_analysis
+# Анализ сцены .max (B18, §12): 3dsmaxbatch.exe + MAXScript-зонд — `deployer\scene_analysis.py`
+from deployer import scene_analysis
 
-# --- Проверка работоспособности в запущенном Max (§12): процесс, лог, файлы — `health_check.py` ---
-import health_check
+# Проверка работоспособности в запущенном Max (§12): процесс, лог, файлы — `deployer\health_check.py`
+from deployer import health_check
 
-# --- Оценка системы под версию 3ds Max и под сцену .max (§13, B20): железо + справочник требований ---
-import system_estimate
+# Оценка системы под версию 3ds Max и под сцену .max (§13, B20): железо + справочник — `deployer\system_estimate.py`
+from deployer import system_estimate
 
 # Колонки таблицы «Окружение Max» (§11, B19)
 ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "Путь", "Источник"]

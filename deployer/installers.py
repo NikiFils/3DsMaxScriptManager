@@ -29,9 +29,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import registry_store
+from . import registry_store
 # §9: манифест пакета (`PackageContents.xml`) — общий разбор с анализом совместимости
-import compat
+from . import compat
 
 # Порог выбора обработчика и порог допуска к повторной попытке (fallback)
 CONFIDENCE_THRESHOLD = 0.5

@@ -37,7 +37,7 @@ import winreg
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-import max_versions
+from . import max_versions
 
 # Слова-ключи сопровождающих продуктов Autodesk (не сама установка Max)
 EXCLUDE_KEYWORDS = ('collector', 'utility', 'sdk', 'server', 'network', 'license',

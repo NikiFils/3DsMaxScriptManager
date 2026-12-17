@@ -35,6 +35,7 @@ PySide6 ей не нужен — она сама проверяет, есть л
 import datetime
 import importlib
 import importlib.util
+import json
 import os
 import queue
 import re
@@ -312,6 +313,86 @@ def installed_version(pip_name: str) -> str:
         return importlib_metadata.version(pip_name)
     except Exception:
         return ""
+
+
+# §19: в собранном `.exe` (PyInstaller) у лаунчера свой встроенный интерпретатор
+# без site-packages пользователя — `find_spec`/`importlib.metadata` там не видят
+# PySide6/psutil, хотя в найденном `py -3` они стоят. Поэтому пакеты проверяются
+# в НАЙДЕННОМ интерпретаторе (`py -3`, `python` из PATH) отдельным пробным запуском.
+PROBE_PACKAGES_CODE = (
+    "import importlib.util, json, sys\n"
+    "from importlib import metadata\n"
+    "out = {}\n"
+    "for item in sys.argv[1:]:\n"
+    "    mod, pip = item.split('=', 1)\n"
+    "    try:\n"
+    "        present = importlib.util.find_spec(mod) is not None\n"
+    "    except Exception:\n"
+    "        present = False\n"
+    "    version = ''\n"
+    "    if present:\n"
+    "        try:\n"
+    "            version = metadata.version(pip)\n"
+    "        except Exception:\n"
+    "            version = ''\n"
+    "    out[pip] = [present, version]\n"
+    "print(json.dumps(out))\n"
+)
+
+
+def query_python_packages(python_info: Optional["PythonInfo"],
+                          requirements: Sequence[Requirement],
+                          timeout: int = 60) -> Optional[dict]:
+    """Спросить у найденного Python, какие пакеты из requirements стоят.
+
+    Возвращает {pip-имя: (есть, версия)}; None — интерпретатор не опрошен
+    (нет команды, ошибка запуска, нечитаемый ответ) — тогда проверка идёт
+    по текущему интерпретатору, как раньше.
+    """
+    if python_info is None or not python_info.command:
+        return None
+    args = [f"{item.import_name}={item.name}" for item in requirements]
+    try:
+        result = subprocess.run([*python_info.command, "-c", PROBE_PACKAGES_CODE, *args],
+                                capture_output=True, text=True, timeout=timeout,
+                                stdin=subprocess.DEVNULL,
+                                creationflags=_no_window_flag())
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    lines = (result.stdout or "").strip().splitlines()
+    if not lines:
+        return None
+    try:
+        data = json.loads(lines[-1])
+    except Exception:
+        return None
+    packages: dict = {}
+    for name, value in data.items():
+        present = bool(value[0]) if isinstance(value, list) and value else False
+        version = str(value[1] or "") if isinstance(value, list) and len(value) > 1 else ""
+        packages[name] = (present, version)
+    return packages
+
+
+def collect_for_python(requirements: Sequence[Requirement],
+                       python_info: Optional["PythonInfo"]) -> List["PackageState"]:
+    """`collect()` для найденного Python: пакеты проверяются в нём (§19)."""
+    packages = query_python_packages(python_info, requirements)
+    if packages is None:
+        return collect(requirements)
+    by_import = {item.import_name: item.name for item in requirements}
+
+    def present(import_name: str) -> bool:
+        entry = packages.get(by_import.get(import_name, import_name))
+        return bool(entry and entry[0])
+
+    def version_of(pip_name: str) -> str:
+        entry = packages.get(pip_name)
+        return entry[1] if entry else ""
+
+    return collect(requirements, present=present, version_of=version_of)
 
 
 @dataclass
@@ -844,7 +925,7 @@ class LauncherWindow:
         self.pythons = detect_pythons()
         self.python = choose_python(self.pythons)
         self.requirements, self.requirements_path = read_requirements()
-        self.states = collect(self.requirements)
+        self.states = collect_for_python(self.requirements, self.python)
 
     def refresh(self):
         """Перепроверить окружение, обновить таблицу, подписи, кнопки и статус."""
@@ -926,7 +1007,7 @@ class LauncherWindow:
                 python_problem(self.pythons) or f"Требуется Python {MIN_PYTHON_TEXT}+.",
                 parent=self.root)
             return
-        todo = missing_requirements(collect(self.requirements))
+        todo = missing_requirements(collect_for_python(self.requirements, self.python))
         if not todo:
             self.write_log("нечего устанавливать — все зависимости на месте")
             self.refresh()
@@ -939,7 +1020,7 @@ class LauncherWindow:
         def work():
             failed: List[str] = []
             try:
-                states = collect(self.requirements)
+                states = collect_for_python(self.requirements, python_info)
                 todo_now = missing_requirements(states)
                 if todo_now:
                     ok, _code = run_pip(python_info, todo_now,
@@ -998,7 +1079,7 @@ class LauncherWindow:
             self.messagebox.showerror("Не удалось запустить", description, parent=self.root)
             return
         if description.startswith(APP_SCRIPT_NAME):        # исходник: нужны пакеты
-            todo = missing_requirements(collect(self.requirements))
+            todo = missing_requirements(collect_for_python(self.requirements, self.python))
             if todo:
                 answer = self.messagebox.askyesno(
                     "Не хватает зависимостей",
@@ -1046,7 +1127,7 @@ def console_check() -> int:
     python_info = choose_python(found)
     problem = python_problem(found)
     requirements, path = read_requirements()
-    states = collect(requirements)
+    states = collect_for_python(requirements, python_info)
     say(fmt_table(states, python_info, problem))
     if path is None:
         say(f"{REQUIREMENTS_NAME} не найден — список зависимостей пуст.")
@@ -1071,13 +1152,13 @@ def console_install() -> int:
         say(python_problem(found) or f"Требуется Python {MIN_PYTHON_TEXT}+.")
         return 1
     requirements, _path = read_requirements()
-    todo = missing_requirements(collect(requirements))
+    todo = missing_requirements(collect_for_python(requirements, python_info))
     if not todo:
         say("Все зависимости уже установлены.")
         return 0
     say("Будут установлены: " + ", ".join(item.requirement for item in todo))
     run_pip(python_info, todo, on_line=say)
-    states = collect(requirements)
+    states = collect_for_python(requirements, python_info)
     say(fmt_table(states, python_info, None))
     missing = missing_requirements(states)
     if missing:

@@ -899,3 +899,33 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
 * **Не делалось:** фактическая сборка `.exe` (§19), скриншоты (§19/Заказчик), B28/B30 —
   не трогались; `APP_VERSION` = 1.0 не менялась.
 
+### §5.20 — §19+§17: сборка `.exe` в `OUT\`, релиз `v1.0`, исправление `--check` лаунчера
+
+* **Сборка (A01).** `py -3 -B build_exe.py --no-pause` (PyInstaller 6.22.3 / Python 3.15.2) →
+  `OUT\3Ds_Max_Script_Manager.exe` — 48 591 419 Б (`--onefile --windowed`, hidden-import
+  `PySide6`, `psutil`, `--add-data system_requirements.json;.`), `OUT\3DSM_Launcher.exe` —
+  13 032 048 Б (hidden-import `tkinter`); иконка `GitHub\icon\icon.ico` у обоих
+  (`Copying icon to EXE` ×2 в `OUT\build.log`, 16 788 Б). `build\temp`/`build\spec` удалены
+  после сборки (`build/` в `.gitignore`); `OUT\*.exe` и `OUT\build.log` оставлены.
+* **Проверка `.exe` (A02).** Приложение не запускалось (UAC): `CArchiveReader` —
+  `system_requirements.json` в архиве, SHA-256 = исходник; `deployer.system_estimate`,
+  `app_meta`, `PySide6` в PYZ; имитация `_MEIPASS` (`sys._MEIPASS` → распакованный
+  справочник, импорт `deployer.system_estimate`) — 14 версий, `estimate_for_max('2024')` →
+  «потянет»; `ExtractIconExW` — иконка-ресурс у обоих. Лончер: `--version`/`--help`/`--check`
+  rc 0; `--check` — Python 3.15.2, PySide6 6.12.1, psutil 7.2.2 («есть», «ИТОГ: всё на месте»);
+  окно tkinter открывается. Вывод CLI оконного `.exe` — в лог лаунчера.
+* **Исправление (B29-остаток).** `collect()` проверял пакеты во встроенном интерпретаторе
+  PyInstaller (без site-packages) → в `.exe` `--check` ложно «нет». Добавлены
+  `PROBE_PACKAGES_CODE`, `query_python_packages`, `collect_for_python` в `launcher.pyw`
+  (опрос найденного Python `py -3`); все вызовы `collect(...)` заменены; откат на `collect()`
+  при ошибке опроса.
+* **GitHub (A03–A04).** remote `origin` → `https://github.com/NikiFils/3DsMaxScriptManager.git`,
+  ветка `master`, push, `README.md` (без открытой лицензии, «© 2026 NikiFils. All rights
+  reserved.»), релиз `v1.0` с двумя `.exe`; в git не попали `OUT\*.exe`, `build\`, `old\`,
+  `test\`, `стартовый пакет на изучение\`, `.env`; `GitHub/icon/icon.ico` — в git.
+  `screenshots\` пуст — скриншоты не прикладывались.
+* **Проверено (§19+§17).** `test\_verify19.py` — **26/26**, `test\_smoke19.py` — **3/3**,
+  `test\_check_launcher19.py` — **16/16**; все временные файлы удалены. `gh release view v1.0`.
+* **Не делалось / осталось:** CI (GitHub Actions) — не требовался; скриншоты — по желанию
+  Заказчика; `APP_VERSION` = 1.0 не менялась; B28 не трогалась.
+

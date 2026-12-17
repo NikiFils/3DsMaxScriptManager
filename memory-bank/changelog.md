@@ -15,6 +15,39 @@
 
 ## Записи
 
+## 17.12.2026 — §19+§17: сборка `.exe` в `OUT\` и выкладка на GitHub — релиз `v1.0` (B29, B30 закрыты)
+
+* **Сборка (§19 A01):** `py -3 -B build_exe.py --no-pause` (PyInstaller 6.22.3, Python 3.15.2) →
+  `OUT\3Ds_Max_Script_Manager.exe` (48 591 419 Б) и `OUT\3DSM_Launcher.exe` (13 032 048 Б);
+  приложение — `--onefile --windowed`, hidden-import `PySide6`, `psutil`,
+  `--add-data system_requirements.json;.`, `--icon GitHub\icon\icon.ico`; лончер — hidden-import
+  `tkinter`, та же иконка; лог `OUT\build.log` (16 788 Б; «Copying icon to EXE» ×2).
+  `build\temp`/`build\spec` после сборки удалены (`build/` в `.gitignore`).
+* **Проверка `.exe` (§19 A02):** приложение не запускалось (UAC не запрашивался):
+  `CArchiveReader` — `system_requirements.json` в архиве, SHA-256 = исходник;
+  `deployer.system_estimate`, `app_meta`, `PySide6` — в PYZ; имитация `_MEIPASS`
+  (`sys._MEIPASS` = распакованный справочник) — `load_requirements` 14 версий (2015–2027),
+  `estimate_for_max('2024')` → «потянет» (не «нет данных»); `ExtractIconExW` — иконка-ресурс у
+  обоих `.exe`. Лончер: `--version` rc 0 («3ds Max Script Manager 1.0 (3DSM)»), `--help` rc 0,
+  `--check` rc 0 (Python 3.15.2 / PySide6 6.12.1 / psutil 7.2.2 — «есть», «ИТОГ: всё на месте»);
+  окно tkinter открывается (заголовок «3ds Max Script Manager Launcher»). Оконный `.exe` без
+  консоли — вывод CLI идёт в `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`.
+* **Исправление (§19):** собранный лончер показывал «нет» для PySide6/psutil — проверка шла во
+  встроенном интерпретаторе PyInstaller (без site-packages). В `launcher.pyw`: `PROBE_PACKAGES_CODE`,
+  `query_python_packages`, `collect_for_python` (пакеты опрашиваются в найденном Python `py -3`),
+  все вызовы `collect(...)` → `collect_for_python(...)`, при ошибке — откат на `collect()`.
+* **GitHub (§17):** remote `origin` → `https://github.com/NikiFils/3DsMaxScriptManager.git`, ветка
+  `master`, push; `README.md` (описание, 6 вкладок, запуск, сборка, структура, «© 2026 NikiFils.
+  All rights reserved.», без токенов/локальных путей); релиз `v1.0` (`gh release create v1.0` с
+  двумя `.exe`). В git не попали: `OUT\*.exe`, `build\`, `old\`, `test\`, `стартовый пакет на
+  изучение\`, `.env`; `GitHub/icon/icon.ico` — в git. `screenshots\` пуст — не выдумывались.
+* **Проверено:** `test\_verify19.py` — **26/26**, `test\_smoke19.py` — **3/3**,
+  `test\_check_launcher19.py` — **16/16** (временные, удалены); `git status` чистый;
+  `gh release view v1.0` — релиз с двумя ассетами.
+* **Память:** `project-map.md` (+архив), `backlog.md` (B29/B30 → `backlog_arch.md`), `changelog.md`
+  (§18 дословно → `changelog_arch.md`), `requirements-audit.md` §5.20. Коммит §19+§17; `old\`,
+  `test\` не в коммите.
+
 ## 17.12.2026 — §20: UI-порядок — вкладки «Установка»/«Удаление», растяжение/скролл, фильтры/сортировка, футер, справочник 2025–2027, иконка `GitHub\icon\icon.ico`
 
 * **Вкладки (§20 A01):** «📦 Скрипты» разделена на «📥 Установка» (drop, очередь, версия Max,
@@ -56,43 +89,8 @@
 * **Память:** `project-map.md`, `backlog.md`, `changelog.md` (+`changelog_arch.md` — §15
   и §16 дословно), `requirements-audit.md` §5.19. Коммит §20; `old\`, `test\` не в коммите.
 
-## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
-
-## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
-
-* **Иконка (§18 A01):** `GitHub\icon\Иконка менеджера скриптов 3ds Max.png` (1254×1254, RGB,
-  1.87 МБ, без альфа-канала) → `icon.ico` (Pillow: 16/32/48/64/128/256, 131 291 Б) в **корне**
-  проекта (`.gitignore` прячет `GitHub/`; `build_exe.find_icon` ищет корень первым — иконку
-  находят оба `.exe`); PNG не удалён. `build_exe.py` — только docstring (иконка подхватывается).
-* **Лаунчер `launcher.pyw` (§18 A02):** tkinter, только stdlib (PySide6 не нужен): Python 3.15+
-  (`py -3` → текущий → `python` из PATH; `PythonInfo`/`probe_python`/`choose_python`/
-  `python_problem`), `requirements.txt` (`parse_requirements`: `Имя>=версия`, `#`, `-r`,
-  `[extra]`; `spec_satisfied`: `>= <= == != ~= > <`), таблица «Пакет / Требуется / Есть /
-  Состояние» (первая строка — Python), кнопки «Проверить снова», «Установить недостающее»
-  (`pip install --user --upgrade --no-input` только недостающих, вывод в журнал и в
-  `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`, ошибки pip не роняют), «Запустить»
-  (`3Ds_Max_Script_Manager.exe` рядом → иначе `main.pyw` через найденный Python 3.15+; UAC
-  не просит), «О программе»/«Справка» (F1/Esc, название/версия/автор из `app_meta.py`),
-  значок окна `icon.ico`, CLI `--check`/`--install`/`--version`/`--help`, заголовок
-  «3ds Max Script Manager Launcher», пути от `__file__`/`.exe`.
-* **`main.pyw` (§18 A03):** до проверок поднят импорт `app_meta`; `python_version_problem`
-  (Python < 3.15 → сообщение + совет лаунчера), `missing_dependencies` (PySide6, psutil +
-  `requirements.txt`), `missing_dependencies_message` (список, `pip install -r`, совет
-  `3DSM_Launcher.exe`/`launcher.pyw`), `_show_fatal` (stderr → QMessageBox → MessageBoxW с
-  `APP_TITLE`), `_fail_missing_dependencies`/`_fail_missing_module`, `_module_present`
-  сохранён; обе проверки — до импорта Qt, лока и `run_as_admin()`; логика не менялась.
-* **Проверено:** `test\_check18.py` — **114/114** (иконка/размеры, лаунчер без PySide6 и
-  tkinter при импорте, разбор requirements, версии/спеки, collect, Python 3.14/3.15,
-  pip-команда, `run_pip` без реального pip, launch_plan, CLI, `main.pyw` — подмена версии и
-  отсутствия модулей, `build_exe --dry-run`), `test\_smoke18.py` — **38/38** (окно, заголовок,
-  таблица, кнопки, иконка, журнал, «О программе»/«Справка» открываются/закрываются, сценарии
-  «нет psutil» и «Python 3.14», `run_app` с подменой), регресс главного окна offscreen —
-  5 вкладок, «О программе»/«Справка», `1.0`. `build_exe.py --dry-run --no-pause` — **2 цели**
-  + `--icon "<корень>\icon.ico"` у обеих; `OUT\`, `build\` не созданы; тесты удалены.
-* Память: `project-map.md` (+архив §10/§4), `backlog.md` (B31/B32 закрыты → `backlog_arch.md`),
-  `changelog.md` (+`changelog_arch.md` — §12 дословно), `requirements-audit.md` §5.18.
-  Коммит §18; `old\`, `test\` не в коммите.
-
+> В `changelog_arch.md` перенесена дословно запись «17.12.2026 — §18: лаунчер `launcher.pyw`
+> (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)» (§19+§17 — лимит 12 КБ);
 > В `changelog_arch.md` перенесены дословно: «17.12.2026 — §15: аудит стартового пакета
 > (exe / GitHub / лаунчер) + план §16–§19» и «17.12.2026 — §16: уборка корня, пакет
 > `deployer\`, сборщик `build_exe.py` + `build.bat` (B29 частично)» (§20 — лимит 12 КБ);

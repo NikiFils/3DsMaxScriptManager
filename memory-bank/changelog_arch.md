@@ -554,3 +554,39 @@
   `backlog_arch.md`), `requirements-audit.md` §5.17, `changelog.md`. Коммит §16; `old\`, `test\`
   не в коммите.
 
+## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
+
+## 17.12.2026 — §18: лаунчер `launcher.pyw` (tkinter), предупреждение в `main.pyw`, иконка PNG→ICO (B31, B32)
+
+* **Иконка (§18 A01):** `GitHub\icon\Иконка менеджера скриптов 3ds Max.png` (1254×1254, RGB,
+  1.87 МБ, без альфа-канала) → `icon.ico` (Pillow: 16/32/48/64/128/256, 131 291 Б) в **корне**
+  проекта (`.gitignore` прячет `GitHub/`; `build_exe.find_icon` ищет корень первым — иконку
+  находят оба `.exe`); PNG не удалён. `build_exe.py` — только docstring (иконка подхватывается).
+* **Лаунчер `launcher.pyw` (§18 A02):** tkinter, только stdlib (PySide6 не нужен): Python 3.15+
+  (`py -3` → текущий → `python` из PATH; `PythonInfo`/`probe_python`/`choose_python`/
+  `python_problem`), `requirements.txt` (`parse_requirements`: `Имя>=версия`, `#`, `-r`,
+  `[extra]`; `spec_satisfied`: `>= <= == != ~= > <`), таблица «Пакет / Требуется / Есть /
+  Состояние» (первая строка — Python), кнопки «Проверить снова», «Установить недостающее»
+  (`pip install --user --upgrade --no-input` только недостающих, вывод в журнал и в
+  `%LOCALAPPDATA%\AutoDeploy\logs\launcher.log`, ошибки pip не роняют), «Запустить»
+  (`3Ds_Max_Script_Manager.exe` рядом → иначе `main.pyw` через найденный Python 3.15+; UAC
+  не просит), «О программе»/«Справка» (F1/Esc, название/версия/автор из `app_meta.py`),
+  значок окна `icon.ico`, CLI `--check`/`--install`/`--version`/`--help`, заголовок
+  «3ds Max Script Manager Launcher», пути от `__file__`/`.exe`.
+* **`main.pyw` (§18 A03):** до проверок поднят импорт `app_meta`; `python_version_problem`
+  (Python < 3.15 → сообщение + совет лаунчера), `missing_dependencies` (PySide6, psutil +
+  `requirements.txt`), `missing_dependencies_message` (список, `pip install -r`, совет
+  `3DSM_Launcher.exe`/`launcher.pyw`), `_show_fatal` (stderr → QMessageBox → MessageBoxW с
+  `APP_TITLE`), `_fail_missing_dependencies`/`_fail_missing_module`, `_module_present`
+  сохранён; обе проверки — до импорта Qt, лока и `run_as_admin()`; логика не менялась.
+* **Проверено:** `test\_check18.py` — **114/114** (иконка/размеры, лаунчер без PySide6 и
+  tkinter при импорте, разбор requirements, версии/спеки, collect, Python 3.14/3.15,
+  pip-команда, `run_pip` без реального pip, launch_plan, CLI, `main.pyw` — подмена версии и
+  отсутствия модулей, `build_exe --dry-run`), `test\_smoke18.py` — **38/38** (окно, заголовок,
+  таблица, кнопки, иконка, журнал, «О программе»/«Справка» открываются/закрываются, сценарии
+  «нет psutil» и «Python 3.14», `run_app` с подменой), регресс главного окна offscreen —
+  5 вкладок, «О программе»/«Справка», `1.0`. `build_exe.py --dry-run --no-pause` — **2 цели**
+  + `--icon "<корень>\icon.ico"` у обеих; `OUT\`, `build\` не созданы; тесты удалены.
+* Память: `project-map.md` (+архив §10/§4), `backlog.md` (B31/B32 закрыты → `backlog_arch.md`),
+  `changelog.md` (+`changelog_arch.md` — §12 дословно), `requirements-audit.md` §5.18.
+  Коммит §18; `old\`, `test\` не в коммите.

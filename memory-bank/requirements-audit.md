@@ -1329,3 +1329,32 @@ success). B36 закрыта.
 
 **Проверено:** `test\_check32.py` (удалён) — **138/138** (см. `project-map.md` §10 п. 19);
 CI-импорт 16/16; временные файлы и тест удалены; `APP_VERSION` 1.0 не менялась.
+
+## §5.33. §33 — единая панель фильтров и сортировка по заголовку, drag-and-drop под администратором
+
+* `ui_widgets.py` (корень, Qt): `FilterBar` (одна строка `[🔎 Поиск] [фильтры] [Сортировка ↑/↓]`,
+  сигналы `changed`/`sortChanged`, `set_sort_key`/`set_descending`/`sort_choice`,
+  комбобоксы сжимаются `AdjustToMinimumContentsLengthWithIcon`), `HeaderSort` (клик по
+  заголовку: asc → повторный desc, стрелки `▲`/`▼`, `clear()`/`activate()`/`sort_choice`),
+  `report_row`/`filter_report_rows`/`sort_report_rows`/`report_kinds`/`report_status_key` —
+  строки «Отчёта установки».
+* `deployer\table_sort.py` (новый): `natural_key`/`text_key`/`date_key`/`version_key` — числа,
+  даты и версии сравниваются по смыслу, не строкой.
+* Ядро: `reverse` у `inventory.sort_installed`, `environment_scan.sort_components` (+ ключ
+  `SORT_MAXVERSION`), `health_check.sort_items`; `scene_analysis.filter_plugins`/`sort_plugins`/
+  `plugin_verdicts`/`plugin_categories`/`plugin_category`; `system_estimate.filter_details`/
+  `sort_details`/`detail_levels`; `ui_settings.table_sort`/`set_table_sort` (`sort` в
+  `ui_settings.json`).
+* `deployer\dragdrop.py` (новый): `enable_drag_and_drop` (`ChangeWindowMessageFilterEx` для
+  `WM_DROPFILES`/`WM_COPYDATA`/`0x0049`, `RevokeDragDrop`, `DragAcceptFiles`), `read_dropped_files`
+  (`DragQueryFileW`/`DragFinish`), `message_from_native`/`handle_native_message`, класс `WinApi`
+  (ctypes, подменяется в тестах).
+* `main.pyw`: 6 панелей фильтров + `HeaderSort` (все 6 таблиц), `_wire_filter_bar`,
+  `_on_filter_changed`, `_on_header_sorted`, `_restore_sort_state`/`_remember_sort_state`,
+  `_fill_filter_combo`; «Отчёт установки» хранит строки (`_report_rows`), «Анализ сцены» —
+  `_scene_plugins`, «Оценка системы» — `_estimate_details`; `add_files_to_queue`,
+  `setup_drag_and_drop` (`QTimer.singleShot(0, …)`), `nativeEvent` → `(True, 0)`/`(False, 0)`
+  (без `super()`: PySide6 принимает `message` только как `shiboken6.VoidPtr`).
+
+**Проверено:** `test\_check33.py` (удалён) — **160/160** (см. `project-map.md` §10 п. 20);
+CI-эквивалент: AST 32 файла / 0 ошибок, импорт ядра 18/18 без Qt; `APP_VERSION` 1.0 не менялась.

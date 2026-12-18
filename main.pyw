@@ -206,6 +206,12 @@ from deployer import system_estimate
 # Настройки интерфейса (§29): подсказки (tooltip) и ширины колонок — `deployer\ui_settings.py`
 from deployer import ui_settings
 
+# §33 B01: приём файлов из Проводника, когда окно запущено от администратора — `deployer\dragdrop.py`
+from deployer import dragdrop
+
+# §33 A01/A02: единая панель фильтров и сортировка по заголовку — `ui_widgets.py` (корень, Qt)
+import ui_widgets
+
 # Колонки таблицы «Окружение Max» (§11, B19)
 ENV_COLUMNS = ["Имя", "Тип", "Вендор", "Версия", "3ds Max", "Путь", "Источник"]
 
@@ -833,6 +839,29 @@ def help_text() -> str:
         "  • ширину колонок во всех таблицах можно менять мышью (потянуть границу в заголовке);",
         "    ширины сохраняются и применяются при следующем запуске.",
         "",
+        "Фильтры и сортировка (одинаково во всех шести вкладках):",
+        "  • над каждой таблицей — одна строка: «🔎 Поиск» (слева, растягивается), затем",
+        "    комбобоксы-фильтры вкладки, последними — «Сортировка» и кнопка направления ↑/↓;",
+        "  • фильтры у вкладок свои: «Установка» — тип и статус «Отчёта установки»;",
+        "    «Удаление» — своё/чужое, версия Max, тип; «Окружение Max» — версия Max, тип;",
+        "    «Анализ сцены» — статус (вердикт) и тип (плагин/утилита/фильтр/gup);",
+        "    «Проверка работоспособности» — какой лог смотреть, своё/чужое, тип;",
+        "    «Оценка системы» — оценка (в норме / на пределе / не потянет / нет данных);",
+        "  • сортировка — по клику на заголовок столбца: первый клик — по возрастанию,",
+        "    повторный — по убыванию, в заголовке стрелка ▲/▼; числа, версии и даты",
+        "    сравниваются по смыслу («10» после «9», «6.10» после «6.9»), а не строкой;",
+        "  • выпадающая «Сортировка» и клик по заголовку не конфликтуют: главнее тот выбор,",
+        "    что сделан последним; выбранная сортировка и направление запоминаются",
+        "    (ui_settings.json) и применяются при следующем запуске;",
+        "  • счётчики «показано: N из M» — в строке-сводке вкладки.",
+        "",
+        "Перетаскивание файлов в окно программы:",
+        "  • файлы из Проводника можно перетащить прямо в окно программы — даже когда она",
+        "    запущена от администратора (UAC): программа разрешает окну принимать сообщения",
+        "    оболочки Windows (WM_DROPFILES, WM_COPYDATA, 0x0049 — обход UIPI), забирает пути",
+        "    файлов и ставит их в очередь так же, как кнопка выбора файлов;",
+        "  • кнопка выбора файлов (клик по области «Перетащите файлы») работает как раньше.",
+        "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
         "",
@@ -955,6 +984,9 @@ class MainWindow(QMainWindow):
         log_message("Программа запущена с правами администратора", "SYSTEM")
         self.check_max_state()
         self.worker: Optional[InstallWorker] = None
+        # §33 B01: приём файлов из Проводника (обход UIPI) — как только окно создано
+        self._drag_drop_ready = False
+        QTimer.singleShot(0, self.setup_drag_and_drop)
 
     def setup_ui(self):
         # --- §30: меню QMenuBar убрано — «О программе»/«Справка» открываются кнопками
@@ -1080,6 +1112,19 @@ class MainWindow(QMainWindow):
         report_buttons.addStretch()
         main_layout.addLayout(report_buttons)
 
+        # §33 A01: единая панель фильтров «Отчёта установки»: поиск → тип → статус → сортировка
+        self.report_bar = ui_widgets.FilterBar()
+        self.report_search = self.report_bar.set_search(
+            "файл, куда установлено…", "Поиск по имени файла, папке установки и статусу")
+        self.report_kind = self.report_bar.add_filter(
+            "Тип:", [("все типы", "")], "Фильтр по типу установленного файла (.ms, .dll, .mzp…)")
+        self.report_status = self.report_bar.add_filter(
+            "Статус:", [("все статусы", "")], "Фильтр по результату установки: успешно, пропущено, ошибка")
+        self.report_sort = self.report_bar.add_sort(
+            [(ui_widgets.REPORT_SORT_LABELS[key], key) for key in ui_widgets.REPORT_SORT_KEYS],
+            "Сортировка «Отчёта установки»: файл, тип, куда установлено, статус")
+        main_layout.addWidget(self.report_bar)
+
         self.report_table = QTableWidget()
         self.report_table.setColumnCount(4)
         self.report_table.setHorizontalHeaderLabels(["Файл", "Тип", "Куда установлено", "Статус"])
@@ -1089,6 +1134,11 @@ class MainWindow(QMainWindow):
         self.report_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         _stretch_table(self.report_table, 150)
         main_layout.addWidget(self.report_table, 2)
+        # §33 A02: сортировка по клику на заголовок + согласование с панелью фильтров
+        self._report_rows: List[Dict[str, Any]] = []
+        self.report_header = ui_widgets.HeaderSort(self.report_table, ui_widgets.REPORT_SORT_KEYS)
+        self._wire_filter_bar(self.report_bar, self.report_header, self.apply_report_filters,
+                              ui_settings.TABLE_REPORT)
 
         # --- §20 A01: вкладка «Удаление» — установленные скрипты, скан, счётчики ---
         delete_page = QWidget()
@@ -1113,50 +1163,26 @@ class MainWindow(QMainWindow):
         tbl_btn_layout.addStretch()
         delete_layout.addLayout(tbl_btn_layout)
 
-        # §32 C01: фильтры и сортировка таблицы «Удаление» (своё/чужое, версия, тип, поиск)
-        del_filter_row = QHBoxLayout()
-        del_filter_row.addWidget(QLabel("Показать:"))
-        self.del_origin = QComboBox()
-        self.del_origin.setToolTip("Фильтр «своё / чужое»: запись реестра программы "
-                                   "или найденное сканом папок 3ds Max")
-        self.del_origin.addItem("все", userData="")
-        self.del_origin.addItem("только своё", userData=inventory.ORIGIN_OWN)
-        self.del_origin.addItem("только чужое", userData=inventory.ORIGIN_FOREIGN)
-        self.del_origin.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
-        del_filter_row.addWidget(self.del_origin)
-
-        del_filter_row.addWidget(QLabel("Версия Max:"))
-        self.del_version = QComboBox()
-        self.del_version.setToolTip("Фильтр по версии 3ds Max, в чьих папках лежит компонент")
-        self.del_version.addItem("все версии", userData="")
-        self.del_version.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
-        del_filter_row.addWidget(self.del_version)
-
-        del_filter_row.addWidget(QLabel("Тип:"))
-        self.del_kind = QComboBox()
-        self.del_kind.setToolTip("Фильтр по типу компонента: скрипт, плагин, макрос, "
-                                 "Startup, пакет, тип записи реестра")
-        self.del_kind.addItem("все типы", userData="")
-        self.del_kind.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
-        del_filter_row.addWidget(self.del_kind)
-
-        del_filter_row.addWidget(QLabel("Сортировка:"))
-        self.del_sort = QComboBox()
-        self.del_sort.setToolTip("Сортировка: имя, тип, версия Max, дата, источник")
-        for sort_key in inventory.SORT_KEYS:
-            self.del_sort.addItem(inventory.SORT_LABELS.get(sort_key, sort_key),
-                                  userData=sort_key)
-        self.del_sort.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
-        del_filter_row.addWidget(self.del_sort)
-
-        del_filter_row.addWidget(QLabel("🔎 Поиск:"))
-        self.del_search = QLineEdit()
-        self.del_search.setPlaceholderText("имя, путь…")
-        self.del_search.setToolTip("Поиск по имени и пути установленного компонента")
-        self.del_search.setClearButtonEnabled(True)
-        self.del_search.textChanged.connect(lambda _text: self.apply_installed_filters())
-        del_filter_row.addWidget(self.del_search, 1)
-        delete_layout.addLayout(del_filter_row)
+        # §32 C01 / §33 A01: единая панель фильтров «Удаления»:
+        # поиск → своё/чужое → версия Max → тип → сортировка (↑/↓)
+        self.del_bar = ui_widgets.FilterBar()
+        self.del_search = self.del_bar.set_search(
+            "имя, путь…", "Поиск по имени и пути установленного компонента")
+        self.del_origin = self.del_bar.add_filter(
+            "Показать:", [("все", ""), ("только своё", inventory.ORIGIN_OWN),
+                          ("только чужое", inventory.ORIGIN_FOREIGN)],
+            "Фильтр «своё / чужое»: запись реестра программы или найденное сканом папок 3ds Max")
+        self.del_version = self.del_bar.add_filter(
+            "Max:", [("все версии", "")],
+            "Фильтр по версии 3ds Max, в чьих папках лежит компонент")
+        self.del_kind = self.del_bar.add_filter(
+            "Тип:", [("все типы", "")],
+            "Фильтр по типу компонента: скрипт, плагин, макрос, Startup, пакет, тип записи реестра")
+        self.del_sort = self.del_bar.add_sort(
+            [(inventory.SORT_LABELS.get(sort_key, sort_key), sort_key)
+             for sort_key in inventory.SORT_KEYS],
+            "Сортировка: имя, тип, версия Max, дата, источник")
+        delete_layout.addWidget(self.del_bar)
 
         self.installed_table = QTableWidget()
         self.installed_table.setColumnCount(6)
@@ -1169,6 +1195,12 @@ class MainWindow(QMainWindow):
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         _stretch_table(self.installed_table, 180)
         delete_layout.addWidget(self.installed_table, 1)
+        # §33 A02: сортировка по заголовку (столбец «Путь» — без ключа сортировки)
+        self.installed_header = ui_widgets.HeaderSort(self.installed_table, [
+            inventory.SORT_NAME, inventory.SORT_KIND, inventory.SORT_VERSION, None,
+            inventory.SORT_DATE, inventory.SORT_ORIGIN])
+        self._wire_filter_bar(self.del_bar, self.installed_header, self.apply_installed_filters,
+                              ui_settings.TABLE_INSTALLED)
         # §32 C01: все строки (до фильтров) и счётчики для сводки вкладки «Удаление»
         self._installed_rows: List[inventory.InstalledRow] = []
         self._installed_registry_count = 0
@@ -1197,40 +1229,24 @@ class MainWindow(QMainWindow):
         self.env_summary.setWordWrap(True)
         env_layout.addWidget(self.env_summary)
 
-        env_filter_row = QHBoxLayout()
-        env_filter_row.addWidget(QLabel("🎯 Версия Max для скана:"))
-        self.env_version = QComboBox()
-        self.env_version.setToolTip("Скан окружения для выбранной версии 3ds Max или для всей системы")
-        self.env_version.addItem(environment_scan.SYSTEM_VERSION_LABEL, userData="")
+        # §33 A01 / §20 A03: единая панель фильтров «Окружения Max»:
+        # поиск → версия Max → тип → сортировка (↑/↓)
+        self.env_bar = ui_widgets.FilterBar()
+        self.env_search = self.env_bar.set_search("имя, вендор, путь…",
+                                                  "Поиск по имени, вендору и пути")
+        self.env_version = self.env_bar.add_filter(
+            "Max:", [(environment_scan.SYSTEM_VERSION_LABEL, "")],
+            "Скан окружения для выбранной версии 3ds Max или для всей системы")
         self.env_version.currentIndexChanged.connect(self.on_env_scan_changed)
-        env_filter_row.addWidget(self.env_version)
-
-        env_filter_row.addWidget(QLabel("🔎 Поиск:"))
-        self.env_search = QLineEdit()
-        self.env_search.setPlaceholderText("имя, вендор, путь…")
-        self.env_search.setToolTip("Поиск по имени, вендору и пути")
-        self.env_search.setClearButtonEnabled(True)
-        self.env_search.textChanged.connect(lambda _text: self.apply_environment_filters())
-        env_filter_row.addWidget(self.env_search, 1)
-
-        env_filter_row.addWidget(QLabel("Тип:"))
-        self.env_kind = QComboBox()
-        self.env_kind.setToolTip("Фильтр по типу компонента")
-        self.env_kind.addItem("все типы", userData="")
-        for kind in environment_scan.KIND_ORDER:
-            self.env_kind.addItem(environment_scan.KIND_LABELS.get(kind, kind), userData=kind)
-        self.env_kind.currentIndexChanged.connect(lambda _index: self.apply_environment_filters())
-        env_filter_row.addWidget(self.env_kind)
-
-        env_filter_row.addWidget(QLabel("Сортировка:"))
-        self.env_sort = QComboBox()
-        self.env_sort.setToolTip("Сортировка: по типу, вендору, имени или версии")
-        for sort_key in environment_scan.SORT_KEYS:
-            self.env_sort.addItem(environment_scan.SORT_LABELS.get(sort_key, sort_key),
-                                  userData=sort_key)
-        self.env_sort.currentIndexChanged.connect(lambda _index: self.apply_environment_filters())
-        env_filter_row.addWidget(self.env_sort)
-        env_layout.addLayout(env_filter_row)
+        self.env_kind = self.env_bar.add_filter(
+            "Тип:", [("все типы", "")] + [(environment_scan.KIND_LABELS.get(kind, kind), kind)
+                                          for kind in environment_scan.KIND_ORDER],
+            "Фильтр по типу компонента")
+        self.env_sort = self.env_bar.add_sort(
+            [(environment_scan.SORT_LABELS.get(sort_key, sort_key), sort_key)
+             for sort_key in environment_scan.SORT_KEYS],
+            "Сортировка: по типу, вендору, имени, версии или версии 3ds Max")
+        env_layout.addWidget(self.env_bar)
 
         env_buttons = QHBoxLayout()
         self.btn_env_refresh = QPushButton("🔄 Обновить окружение")
@@ -1257,6 +1273,12 @@ class MainWindow(QMainWindow):
         self.env_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         _stretch_table(self.env_table, 200)
         env_layout.addWidget(self.env_table, 1)
+        # §33 A02: сортировка по заголовку (ключи — как у комбобокса «Сортировка»)
+        self.env_header = ui_widgets.HeaderSort(self.env_table, [
+            environment_scan.SORT_NAME, environment_scan.SORT_KIND, environment_scan.SORT_VENDOR,
+            environment_scan.SORT_VERSION, environment_scan.SORT_MAXVERSION, None, None])
+        self._wire_filter_bar(self.env_bar, self.env_header, self.apply_environment_filters,
+                              ui_settings.TABLE_ENV)
         self.tabs.addTab(env_page, "🌍 Окружение Max")
         self._environment_components: List[environment_scan.EnvComponent] = []
 
@@ -1304,6 +1326,25 @@ class MainWindow(QMainWindow):
         scene_buttons.addWidget(self.btn_scene_analyze)
         scene_layout.addLayout(scene_buttons)
 
+        # §33 A01: единая панель фильтров «Анализа сцены» (и для открытой, и для закрытой):
+        # поиск → статус (вердикт) → тип (категория файла) → сортировка (↑/↓)
+        self.scene_bar = ui_widgets.FilterBar()
+        self.scene_search = self.scene_bar.set_search("плагин, класс, примечание…",
+                                                      "Поиск по плагину, классу и примечанию")
+        self.scene_verdict = self.scene_bar.add_filter(
+            "Статус:", [("все статусы", "")],
+            "Фильтр по вердикту: не хватает, есть в Max, файл есть но не загружен, "
+            "стоит для другой версии Max")
+        self.scene_kind = self.scene_bar.add_filter(
+            "Тип:", [("все типы", "")],
+            "Фильтр по типу файла плагина: плагин (.dll/.dlm/.dlo…), утилита (.dlu/.dlt), "
+            "фильтр (.flt), материал (.bmi/.bms), gup")
+        self.scene_sort = self.scene_bar.add_sort(
+            [(scene_analysis.PLUGIN_SORT_LABELS.get(sort_key, sort_key), sort_key)
+             for sort_key in scene_analysis.PLUGIN_SORT_KEYS],
+            "Сортировка: плагин / файл, класс, класс (ID), статус, примечание")
+        scene_layout.addWidget(self.scene_bar)
+
         self.scene_table = QTableWidget()
         self.scene_table.setColumnCount(len(SCENE_COLUMNS))
         self.scene_table.setHorizontalHeaderLabels(SCENE_COLUMNS)
@@ -1313,9 +1354,15 @@ class MainWindow(QMainWindow):
         self.scene_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         _stretch_table(self.scene_table, 180)
         scene_layout.addWidget(self.scene_table, 1)
+        # §33 A02: сортировка по заголовку
+        self.scene_header = ui_widgets.HeaderSort(self.scene_table,
+                                                  scene_analysis.PLUGIN_SORT_KEYS)
+        self._wire_filter_bar(self.scene_bar, self.scene_header, self.apply_scene_filters,
+                              ui_settings.TABLE_SCENE)
         self.tabs.addTab(scene_page, "🎬 Анализ сцены")
         self._scene_result: Optional[scene_analysis.SceneAnalysisResult] = None
         self._scene_worker: Optional[SceneAnalysisWorker] = None
+        self._scene_plugins: List[scene_analysis.MissingPlugin] = []
 
         # --- §12/§20 A04: «Проверка работоспособности» (Max ЗАПУЩЕН пользователем) ---
         health_page = QWidget()
@@ -1324,52 +1371,31 @@ class MainWindow(QMainWindow):
         self.health_status = QLabel("3ds Max: проверка не выполнялась")
         health_layout.addWidget(self.health_status)
 
-        health_filter_row = QHBoxLayout()
-        health_filter_row.addWidget(QLabel("🎯 Версия Max (лог):"))
-        self.health_version = QComboBox()
-        self.health_version.setToolTip(
+        # §33 A01 / §20 A04: единая панель фильтров «Проверки работоспособности»:
+        # поиск → лог Max → своё/чужое → тип → сортировка (↑/↓)
+        self.health_bar = ui_widgets.FilterBar()
+        self.health_search = self.health_bar.set_search("имя, путь…",
+                                                        "Поиск по имени и пути")
+        self.health_version = self.health_bar.add_filter(
+            "Max (лог):",
+            [("Как при установке (выбранная версия)", None),
+             ("Все версии (любой лог Max)", "")],
             "Какой лог 3ds Max смотреть при проверке: как при установке (выбранная версия), "
             "любой (все версии) или конкретная версия")
-        self.health_version.addItem("Как при установке (выбранная версия)", userData=None)
-        self.health_version.addItem("Все версии (любой лог Max)", userData="")
-        health_filter_row.addWidget(self.health_version)
-
-        health_filter_row.addWidget(QLabel("Показать:"))
-        self.health_origin = QComboBox()
-        self.health_origin.setToolTip("Фильтр «своё / чужое»: запись реестра программы или "
-                                      "найденное сканом вне программы")
-        self.health_origin.addItem("все", userData=health_check.ORIGIN_ALL)
-        self.health_origin.addItem("только своё", userData=health_check.ORIGIN_OWN)
-        self.health_origin.addItem("только чужое", userData=health_check.ORIGIN_FOREIGN)
-        self.health_origin.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
-        health_filter_row.addWidget(self.health_origin)
-
-        health_filter_row.addWidget(QLabel("Тип:"))
-        self.health_kind = QComboBox()
-        self.health_kind.setToolTip("Фильтр по виду компонента")
-        self.health_kind.addItem("все типы", userData="")
-        for label in sorted(set(health_check.KIND_LABELS.values())):
-            self.health_kind.addItem(label, userData=label)
-        self.health_kind.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
-        health_filter_row.addWidget(self.health_kind)
-
-        health_filter_row.addWidget(QLabel("Сортировка:"))
-        self.health_sort = QComboBox()
-        self.health_sort.setToolTip("Сортировка: имя, тип, версия Max, своё/чужое")
-        for sort_key in health_check.SORT_KEYS:
-            self.health_sort.addItem(health_check.SORT_LABELS.get(sort_key, sort_key),
-                                     userData=sort_key)
-        self.health_sort.currentIndexChanged.connect(lambda _i: self.apply_health_filters())
-        health_filter_row.addWidget(self.health_sort)
-
-        health_filter_row.addWidget(QLabel("🔎 Поиск:"))
-        self.health_search = QLineEdit()
-        self.health_search.setPlaceholderText("имя, путь…")
-        self.health_search.setToolTip("Поиск по имени и пути")
-        self.health_search.setClearButtonEnabled(True)
-        self.health_search.textChanged.connect(lambda _text: self.apply_health_filters())
-        health_filter_row.addWidget(self.health_search, 1)
-        health_layout.addLayout(health_filter_row)
+        self.health_origin = self.health_bar.add_filter(
+            "Показать:", [("все", health_check.ORIGIN_ALL),
+                          ("только своё", health_check.ORIGIN_OWN),
+                          ("только чужое", health_check.ORIGIN_FOREIGN)],
+            "Фильтр «своё / чужое»: запись реестра программы или найденное сканом вне программы")
+        self.health_kind = self.health_bar.add_filter(
+            "Тип:", [("все типы", "")] + [(label, label)
+                                          for label in sorted(set(health_check.KIND_LABELS.values()))],
+            "Фильтр по виду компонента")
+        self.health_sort = self.health_bar.add_sort(
+            [(health_check.SORT_LABELS.get(sort_key, sort_key), sort_key)
+             for sort_key in health_check.SORT_KEYS],
+            "Сортировка: имя, тип, версия Max, своё/чужое")
+        health_layout.addWidget(self.health_bar)
 
         health_buttons = QHBoxLayout()
         self.btn_health_all = QPushButton("✅ Выбрать все")
@@ -1399,6 +1425,12 @@ class MainWindow(QMainWindow):
         self.health_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         _stretch_table(self.health_table, 200)
         health_layout.addWidget(self.health_table, 1)
+        # §33 A02: сортировка по заголовку (флажок, «где искал», статус и примечание — без ключа)
+        self.health_header = ui_widgets.HeaderSort(self.health_table, [
+            None, health_check.SORT_NAME, health_check.SORT_KIND, health_check.SORT_VERSION,
+            health_check.SORT_ORIGIN, None, None, None])
+        self._wire_filter_bar(self.health_bar, self.health_header, self.apply_health_filters,
+                              ui_settings.TABLE_HEALTH)
         self.health_summary = QLabel("Проверено: 0")
         health_layout.addWidget(self.health_summary)
         self.tabs.addTab(health_page, "🩺 Проверка работоспособности")
@@ -1442,6 +1474,19 @@ class MainWindow(QMainWindow):
         self.estimate_verdict.setWordWrap(True)
         estimate_layout.addWidget(self.estimate_verdict)
 
+        # §33 A01: единая панель фильтров «Оценки системы»: поиск → оценка → сортировка (↑/↓)
+        self.estimate_bar = ui_widgets.FilterBar()
+        self.estimate_search = self.estimate_bar.set_search(
+            "параметр, примечание…", "Поиск по параметру, значениям и примечанию")
+        self.estimate_level = self.estimate_bar.add_filter(
+            "Оценка:", [("все оценки", "")],
+            "Фильтр по уровню проверки: в норме, на пределе, не потянет, нет данных")
+        self.estimate_sort = self.estimate_bar.add_sort(
+            [(system_estimate.DETAIL_SORT_LABELS.get(sort_key, sort_key), sort_key)
+             for sort_key in system_estimate.DETAIL_SORT_KEYS],
+            "Сортировка таблицы параметров: параметр или оценка")
+        estimate_layout.addWidget(self.estimate_bar)
+
         self.estimate_table = QTableWidget()
         self.estimate_table.setColumnCount(len(ESTIMATE_COLUMNS))
         self.estimate_table.setHorizontalHeaderLabels(ESTIMATE_COLUMNS)
@@ -1452,6 +1497,12 @@ class MainWindow(QMainWindow):
         self.estimate_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         _stretch_table(self.estimate_table, 180)
         estimate_layout.addWidget(self.estimate_table, 2)
+        # §33 A02: сортировка по заголовку («Параметр» и «Оценка»)
+        self._estimate_details: List[system_estimate.CheckDetail] = []
+        self.estimate_header = ui_widgets.HeaderSort(self.estimate_table, [
+            system_estimate.DETAIL_SORT_PARAM, None, None, system_estimate.DETAIL_SORT_LEVEL, None])
+        self._wire_filter_bar(self.estimate_bar, self.estimate_header, self.apply_estimate_filters,
+                              ui_settings.TABLE_ESTIMATE)
 
         estimate_layout.addWidget(QLabel(
             "🎬 Оценка сцены .max (по последнему результату вкладки «Анализ сцены»):"))
@@ -1494,6 +1545,56 @@ class MainWindow(QMainWindow):
         state = "включены" if self._tooltips_enabled else "выключены"
         self.log_msg(f"Подсказки (tooltip) {state}" + ("" if saved else " — настройка не сохранилась"))
 
+    # --- §33 A01/A02: единая панель фильтров и сортировка по заголовку -------------------
+    def _wire_filter_bar(self, bar, header, apply, table_key: str) -> None:
+        """§33: связать панель фильтров и сортировку по заголовку с перерисовкой таблицы.
+
+        Порядок правил (последний выбор пользователя — приоритет):
+        выбор в панели (поиск/фильтр/«Сортировка»/↑↓) снимает сортировку по заголовку;
+        клик по заголовку синхронизирует панель (ключ и направление) и перерисовывает.
+        Сортировка и направление запоминаются в `ui_settings.json` (`sort`).
+        """
+        bar.changed.connect(lambda *_: self._on_filter_changed(header, apply))
+        header.changed.connect(lambda *_: self._on_header_sorted(header, bar, apply))
+        bar.sortChanged.connect(lambda *_: self._remember_sort_state(bar, table_key))
+        self._restore_sort_state(bar, table_key)
+
+    def _on_filter_changed(self, header, apply) -> None:
+        """§33 A02: выбор в панели фильтров — последний; сортировка по заголовку снимается."""
+        header.clear()
+        apply()
+
+    def _on_header_sorted(self, header, bar, apply) -> None:
+        """§33 A02: клик по заголовку — последний выбор; панель синхронизируется без сигналов."""
+        bar.set_sort_key(header.key)
+        bar.set_descending(header.descending)
+        apply()
+
+    def _restore_sort_state(self, bar, table_key: str) -> None:
+        """§33: сохранённая сортировка таблицы (`ui_settings.json`) — в панель."""
+        state = ui_settings.table_sort(table_key)
+        if not state:
+            return
+        if state.get("key"):
+            bar.set_sort_key(state.get("key"))
+        bar.set_descending(bool(state.get("descending")))
+
+    def _remember_sort_state(self, bar, table_key: str) -> None:
+        """§33: запомнить выбор сортировки таблицы (`ui_settings.json`)."""
+        ui_settings.set_table_sort(table_key, bar.sort_key() or "", bar.descending)
+
+    @staticmethod
+    def _fill_filter_combo(combo: QComboBox, items: Sequence[Tuple[str, Any]]) -> None:
+        """§33: перезаполнить комбобокс-фильтр значениями, сохранив выбор пользователя."""
+        current = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        for text, data in items:
+            combo.addItem(str(text), userData=data)
+        index = combo.findData(current if current is not None else "")
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+
     def show_about(self):
         """Окно «О программе» (данные — из app_meta.py)."""
         dialog = build_about_dialog(self)
@@ -1511,43 +1612,123 @@ class MainWindow(QMainWindow):
         masks = " ".join(f"*{ext}" for ext in QUEUE_EXTENSIONS)
         allowed_ext = f"Поддерживаемые файлы ({masks});;Все файлы (*)"
         files, _ = QFileDialog.getOpenFileNames(self, "Выбор файлов", "", allowed_ext)
-        for f in files:
-            self.list.addItem(f)
+        self.add_files_to_queue(files)
+
+    def add_files_to_queue(self, paths: Sequence[str]) -> int:
+        """Файлы → очередь (§9, §33 B01): общий путь кнопки выбора, dropEvent и WM_DROPFILES.
+
+        Поддерживаемые расширения (`QUEUE_EXTENSIONS`) добавляются в очередь списка,
+        остальные — пропуск с записью в «Журнал». Возвращает, сколько файлов добавлено.
+        """
+        added = 0
+        for raw in paths or ():
+            file_path = str(raw or "").strip().strip('"')
+            if not file_path:
+                continue
+            if Path(file_path).suffix.lower() in QUEUE_EXTENSIONS:
+                self.list.addItem(file_path)
+                added += 1
+            else:
+                self.log_msg(f"⚠️ Пропущен неподдерживаемый файл: {Path(file_path).name}")
+        if added:
+            self.update_deploy_button_state()
+        return added
 
     def dragEnterEvent(self, e: QDragEnterEvent):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        for url in e.mimeData().urls():
-            file_path = url.toLocalFile()
-            if Path(file_path).suffix.lower() in QUEUE_EXTENSIONS:
-                self.list.addItem(file_path)
-            else:
-                self.log_msg(f"⚠️ Пропущен неподдерживаемый файл: {Path(file_path).name}")
+        self.add_files_to_queue([url.toLocalFile() for url in e.mimeData().urls()])
+
+    # --- §33 B01: файлы из Проводника, когда окно запущено от администратора (UIPI) ---
+    def setup_drag_and_drop(self) -> None:
+        """§33 B01: разрешить окну принимать `WM_DROPFILES` из Проводника (обход UIPI).
+
+        Вызывается один раз после создания окна (`QTimer.singleShot(0, ...)`):
+        `ChangeWindowMessageFilterEx` для `WM_DROPFILES`/`WM_COPYDATA`/`0x0049`,
+        `RevokeDragDrop`, `DragAcceptFiles(hwnd, True)`. Итог — в «Журнал»; при неудаче
+        остаётся кнопка выбора файлов и прежний `setAcceptDrops`/`dropEvent`.
+        """
+        try:
+            hwnd = int(self.winId())
+        except (TypeError, ValueError):
+            hwnd = 0
+        result = dragdrop.enable_drag_and_drop(hwnd)
+        self._drag_drop_ready = bool(result.ok)
+        if result.ok:
+            self.log_msg("📥 Drag-and-drop из Проводника включён (окно от администратора: "
+                         "WM_DROPFILES разрешён, DragAcceptFiles, RevokeDragDrop)")
+        else:
+            for line in result.log_lines():
+                self.log_msg(line)
+
+    def nativeEvent(self, eventType, message):
+        """§33 B01: `WM_DROPFILES` из Проводника → пути файлов → очередь (как кнопка выбора).
+
+        Qt отдаёт `eventType` строкой байтов (`windows_generic_MSG`) и `message` — указатель
+        на `MSG`. Наше сообщение обрабатываем и возвращаем `(True, 0)`; остальные — `(False, 0)`
+        («не обработано», Qt обработает сам). `super().nativeEvent(...)` не зовём: в PySide6
+        базовый метод принимает `message` только как `shiboken6.VoidPtr` и падает на `int`.
+        """
+        if getattr(self, "list", None) is not None:
+            files = dragdrop.handle_native_message(message)
+            if files is not None:
+                added = self.add_files_to_queue(files)
+                if added:
+                    self.log_msg(f"📥 Перетащено в окно из Проводника: файлов — {added}")
+                return True, 0
+        return False, 0
 
     def clear_report_table(self):
+        """§33: очистить «Отчёт установки» (и его строки-фильтры/сортировку)."""
+        self._report_rows = []
         self.report_table.setRowCount(0)
+        self._refresh_report_filters()
         self.log_msg("Отчёт очищен")
 
     def add_report_row(self, filename: str, filetype: str, dest_path: str, status: bool, error_msg: str = ""):
-        row = self.report_table.rowCount()
-        self.report_table.insertRow(row)
-        self.report_table.setItem(row, 0, QTableWidgetItem(filename))
-        self.report_table.setItem(row, 1, QTableWidgetItem(filetype))
-        self.report_table.setItem(row, 2, QTableWidgetItem(dest_path))
-        status_text = "✅ Успешно" if status else f"❌ Ошибка: {error_msg}"
-        if status and error_msg:          # §9: предупреждение о совместимости рядом с успехом
-            status_text += f" ⚠️ {error_msg}"
-        self.report_table.setItem(row, 3, QTableWidgetItem(status_text))
-        # §32 D01: памятка «где искать в Max» — подсказка у строки «Отчёта установки»
-        hint = installers.where_to_find(filename)
-        if hint:
-            tooltip = "Где искать в Max: " + hint
-            for column in range(self.report_table.columnCount()):
-                cell = self.report_table.item(row, column)
-                if cell is not None:
-                    cell.setToolTip(tooltip)
+        """Добавить строку «Отчёта установки» (§33: с фильтрами и сортировкой панели/заголовка).
+
+        §32 D01: памятка «где искать в Max» остаётся подсказкой у строки отчёта.
+        """
+        self._report_rows.append(ui_widgets.report_row(
+            filename, filetype, dest_path, status, error_msg,
+            hint=installers.where_to_find(filename)))
+        self._refresh_report_filters()
+        self.apply_report_filters()
+
+    def _refresh_report_filters(self) -> None:
+        """§33: значения фильтров «Тип» и «Статус» «Отчёта установки» — по строкам отчёта."""
+        kinds = ui_widgets.report_kinds(self._report_rows)
+        self._fill_filter_combo(self.report_kind,
+                                [("все типы", "")] + [(kind, kind) for kind in kinds])
+        present = [key for key in (ui_widgets.REPORT_STATUS_OK, ui_widgets.REPORT_STATUS_SKIPPED,
+                                   ui_widgets.REPORT_STATUS_ERROR)
+                   if any(row["status_key"] == key for row in self._report_rows)]
+        self._fill_filter_combo(self.report_status,
+                                [("все статусы", "")]
+                                + [(ui_widgets.REPORT_STATUS_LABELS[key], key) for key in present])
+
+    def _fill_report_table(self, rows: Sequence[Dict[str, Any]]) -> None:
+        """§33: показать строки «Отчёта установки» (после фильтров и сортировки)."""
+        self.report_table.setRowCount(len(rows))
+        for row, record in enumerate(rows):
+            values = (record["name"], record["kind"], record["dest"], record["status"])
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                if record.get("hint"):
+                    cell.setToolTip("Где искать в Max: " + record["hint"])
+                self.report_table.setItem(row, column, cell)
+
+    def apply_report_filters(self) -> None:
+        """§33 A01/A02: поиск/тип/статус и сортировка «Отчёта установки»."""
+        rows = ui_widgets.filter_report_rows(
+            self._report_rows, query=self.report_search.text(),
+            kind=self.report_kind.currentData() or "",
+            status=self.report_status.currentData() or "")
+        key, descending = self.report_header.sort_choice(*self.report_bar.sort_choice())
+        self._fill_report_table(ui_widgets.sort_report_rows(rows, key, descending))
 
     def _install_targets(self) -> List[Target]:
         """Цели (версии Max) для скана и удаления — из кэша детектора."""
@@ -1586,7 +1767,8 @@ class MainWindow(QMainWindow):
             combo.blockSignals(False)
 
     def apply_installed_filters(self) -> None:
-        """§32 C01: фильтры (своё/чужое, версия, тип, поиск) и сортировка «Удаления»."""
+        """§32 C01 / §33: фильтры (своё/чужое, версия, тип, поиск) и сортировка «Удаления»."""
+        key, descending = self.installed_header.sort_choice(*self.del_bar.sort_choice())
         rows = inventory.sort_installed(
             inventory.filter_installed(
                 self._installed_rows,
@@ -1594,7 +1776,7 @@ class MainWindow(QMainWindow):
                 version=str(self.del_version.currentData() or ""),
                 origin=str(self.del_origin.currentData() or ""),
                 kind=str(self.del_kind.currentData() or "")),
-            self.del_sort.currentData() or inventory.SORT_NAME)
+            key or inventory.SORT_NAME, reverse=descending)
         self.installed_table.setRowCount(len(rows))
         for row, item_row in enumerate(rows):
             values = (item_row.name, item_row.kind_display, item_row.version or "—",
@@ -1664,15 +1846,16 @@ class MainWindow(QMainWindow):
             self.log_msg(f"🔄 Таблица «Окружение Max» обновлена: {len(components)}{suffix}")
 
     def apply_environment_filters(self) -> None:
-        """§20 A03: фильтр (поиск/тип) и сортировка (тип/вендор/имя/версия) таблицы окружения."""
+        """§20 A03 / §33: фильтр (поиск/тип/версия) и сортировка (тип/вендор/имя/версия)."""
         components = self._environment_components
+        key, descending = self.env_header.sort_choice(*self.env_bar.sort_choice())
         shown = environment_scan.sort_components(
             environment_scan.filter_components(
                 components,
                 query=self.env_search.text(),
                 kind=self.env_kind.currentData() or "",
                 max_version=str(self.env_version.currentData() or "")),
-            self.env_sort.currentData() or environment_scan.SORT_KIND)
+            key or environment_scan.SORT_KIND, reverse=descending)
         self.env_table.setRowCount(len(shown))
         for row, component in enumerate(shown):
             extra = f" (+{len(component.paths) - 1})" if len(component.paths) > 1 else ""
@@ -1826,6 +2009,7 @@ class MainWindow(QMainWindow):
             "⏳ Анализ открытой сцены… (мост 3dsmax-mcp: SceneMissingPlugIns + pluginManager)")
         self.scene_table.setRowCount(0)
         self._scene_result = None
+        self._scene_plugins = []
         self._scene_worker = SceneAnalysisWorker(
             "", max_version=version, compare=self.chk_scene_compare.isChecked(),
             open_scene=True)
@@ -1868,6 +2052,7 @@ class MainWindow(QMainWindow):
             "⏳ Анализ сцены… (MaxFind.exe + офлайн-разбор .max; Max не запускается)")
         self.scene_table.setRowCount(0)
         self._scene_result = None
+        self._scene_plugins = []
         self._scene_worker = SceneAnalysisWorker(scene_path, max_version=version,
                                                  compare=self.chk_scene_compare.isChecked())
         self._scene_worker.log.connect(self.log_msg)
@@ -1881,16 +2066,56 @@ class MainWindow(QMainWindow):
         if result.scene and not self.scene_path_edit.text().strip():
             self.scene_path_edit.setText(str(result.scene))   # §32: сцена из моста
         self.btn_scene_analyze.setEnabled(bool(self.scene_path_edit.text().strip()))
-        self.scene_summary.setText("🎬 " + result.summary())
         self._fill_scene_table(result)
         for line in scene_analysis.format_report(result).splitlines():
             if line.strip():
                 self.log_msg(line)
         self.run_scene_estimate(verbose=False)   # §13 (B20): оценка сцены на вкладке «Оценка системы»
 
+    # --- §33 A01/A02: фильтры и сортировка таблицы «Анализ сцены» ---
     def _fill_scene_table(self, result) -> None:
-        """Таблица анализа сцены: что требует сцена, чего не хватает, что делать."""
-        plugins = list(result.missing)
+        """Таблица анализа сцены: что требует сцена, чего не хватает, что делать.
+
+        §33: строки хранятся в `_scene_plugins`, показ — через `apply_scene_filters`
+        (поиск/статус/тип + сортировка панели или заголовка).
+        """
+        self._scene_plugins = list(result.missing or ())
+        self._refresh_scene_filters()
+        self.apply_scene_filters()
+
+    def _refresh_scene_filters(self) -> None:
+        """§33: значения фильтров «Статус» и «Тип» — по плагинам сцены."""
+        plugins = self._scene_plugins
+        self._fill_filter_combo(self.scene_verdict,
+                                [("все статусы", "")]
+                                + [(label, label)
+                                   for label in scene_analysis.plugin_verdicts(plugins)])
+        self._fill_filter_combo(self.scene_kind,
+                                [("все типы", "")]
+                                + [(label, label)
+                                   for label in scene_analysis.plugin_categories(plugins)])
+
+    def _update_scene_summary(self) -> None:
+        """§33: сводка вкладки — результат анализа + «показано: N из M» после фильтров."""
+        if self._scene_result is None:
+            return
+        text = "🎬 " + self._scene_result.summary()
+        shown = self.scene_table.rowCount()
+        total = len(self._scene_plugins)
+        if shown != total:
+            text += f"; показано: {shown} из {total}"
+        self.scene_summary.setText(text)
+
+    def apply_scene_filters(self) -> None:
+        """§33 A01/A02: поиск/статус/тип и сортировка таблицы «Анализ сцены»."""
+        key, descending = self.scene_header.sort_choice(*self.scene_bar.sort_choice())
+        plugins = scene_analysis.sort_plugins(
+            scene_analysis.filter_plugins(
+                self._scene_plugins,
+                query=self.scene_search.text(),
+                verdict=self.scene_verdict.currentData() or "",
+                category=self.scene_kind.currentData() or ""),
+            key or scene_analysis.SORT_NAME, reverse=descending)
         self.scene_table.setRowCount(len(plugins))
         for row, plugin in enumerate(plugins):
             note = plugin.verdict_note or ""
@@ -1899,7 +2124,10 @@ class MainWindow(QMainWindow):
             values = (plugin.title, plugin.class_name or "—", plugin.class_id or "—",
                       plugin.verdict_label, note or "—")
             for column, value in enumerate(values):
-                self.scene_table.setItem(row, column, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                self.scene_table.setItem(row, column, cell)
+        self._update_scene_summary()
 
     # --- §12 / §20 A04: проверка работоспособности (3ds Max ЗАПУЩЕН пользователем) ---
     def refresh_health_table(self) -> None:
@@ -1914,14 +2142,15 @@ class MainWindow(QMainWindow):
                      f"(где искали: {health_check.SOURCES_TEXT})")
 
     def apply_health_filters(self) -> None:
-        """§20 A04: фильтр (своё/чужое, вид, поиск) и сортировка списка проверки."""
+        """§20 A04 / §33: фильтр (своё/чужое, вид, поиск) и сортировка списка проверки."""
+        key, descending = self.health_header.sort_choice(*self.health_bar.sort_choice())
         items = health_check.sort_items(
             health_check.filter_items(
                 self._health_all_items,
                 origin=self.health_origin.currentData() or health_check.ORIGIN_ALL,
                 kind=self.health_kind.currentData() or "",
                 query=self.health_search.text()),
-            self.health_sort.currentData() or health_check.SORT_NAME)
+            key or health_check.SORT_NAME, reverse=descending)
         self._health_items = items
         self.health_table.setRowCount(len(items))
         for row, item in enumerate(items):
@@ -2045,15 +2274,38 @@ class MainWindow(QMainWindow):
         self.estimate_verdict.setText(
             f"Вердикт: {estimate.verdict_label} — {estimate.message} "
             f"(оценка, не гарантия{evidence_note})")
-        self.estimate_table.setRowCount(len(estimate.details))
-        for row, detail in enumerate(estimate.details):
-            values = (detail.title, detail.required, detail.actual,
-                      detail.level_label, detail.note or "—")
-            for column, value in enumerate(values):
-                self.estimate_table.setItem(row, column, QTableWidgetItem(str(value)))
+        # §33 A01/A02: строки оценки — в модель, показ через фильтры и сортировку
+        self._estimate_details = list(estimate.details)
+        self._refresh_estimate_filters()
+        self.apply_estimate_filters()
         if verbose:
             for line in system_estimate.format_system_estimate(estimate).splitlines():
                 self.log_msg(line)
+
+    # --- §33 A01/A02: фильтры и сортировка таблицы «Оценка системы» ---
+    def _refresh_estimate_filters(self) -> None:
+        """§33: значения фильтра «Оценка» — по строкам таблицы параметров."""
+        self._fill_filter_combo(self.estimate_level,
+                                [("все оценки", "")]
+                                + [(label, label) for label in
+                                   system_estimate.detail_levels(self._estimate_details)])
+
+    def apply_estimate_filters(self) -> None:
+        """§33 A01/A02: поиск/оценка и сортировка таблицы «Оценка системы»."""
+        key, descending = self.estimate_header.sort_choice(*self.estimate_bar.sort_choice())
+        details = system_estimate.sort_details(
+            system_estimate.filter_details(
+                self._estimate_details, query=self.estimate_search.text(),
+                level=self.estimate_level.currentData() or ""),
+            key or system_estimate.DETAIL_SORT_PARAM, reverse=descending)
+        self.estimate_table.setRowCount(len(details))
+        for row, detail in enumerate(details):
+            values = (detail.title, detail.required, detail.actual,
+                      detail.level_label, detail.note or "—")
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                self.estimate_table.setItem(row, column, cell)
 
     def run_scene_estimate(self, verbose: bool = True) -> None:
         """Оценка сцены .max по последнему результату «Анализа сцены» и железу компьютера."""

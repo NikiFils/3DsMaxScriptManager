@@ -6,7 +6,10 @@
 
 Формат (один файл на всё):
 
-    {"tooltips": true, "columns": {"report": [220, 100, 380, 280], ...}}
+    {"tooltips": true, "columns": {"report": [220, 100, 380, 280], ...},
+     "sort": {"report": {"key": "name", "descending": false}, ...}}
+
+`sort` (§33) — выбранная сортировка таблицы: ключ и направление (↑/↓).
 
 Тот же файл читает лаунчер (`launcher.pyw`) — у него свой мини-читатель (лаунчер
 работает без `deployer\\`, только stdlib + tkinter), поэтому имена ключей и
@@ -27,6 +30,7 @@ from . import log_manager
 SETTINGS_NAME = "ui_settings.json"
 KEY_TOOLTIPS = "tooltips"
 KEY_COLUMNS = "columns"
+KEY_SORT = "sort"                        # §33: выбранная сортировка таблиц
 DEFAULT_TOOLTIPS = True
 # Разумный предел ширины колонки (защита от мусора в файле настроек)
 MAX_WIDTH = 4000
@@ -113,4 +117,33 @@ def set_column_widths(key: str, widths: Sequence[int], path: Any = None) -> bool
         columns = {}
     columns[str(key)] = normalize_widths(list(widths))
     data[KEY_COLUMNS] = columns
+    return save(data, file_path)
+
+
+def table_sort(key: str, path: Any = None) -> Dict[str, Any]:
+    """§33: выбранная сортировка таблицы — `{"key": "name", "descending": false}` или `{}`."""
+    sort = load(path).get(KEY_SORT)
+    if not isinstance(sort, dict):
+        return {}
+    entry = sort.get(str(key))
+    if not isinstance(entry, dict):
+        return {}
+    result: Dict[str, Any] = {}
+    if isinstance(entry.get("key"), str):
+        result["key"] = entry["key"]
+    if isinstance(entry.get("descending"), (bool, int)):
+        result["descending"] = bool(entry["descending"])
+    return result
+
+
+def set_table_sort(key: str, sort_key: Any, descending: bool = False,
+                   path: Any = None) -> bool:
+    """§33: запомнить сортировку таблицы `key` (остальные таблицы и ключи не трогаются)."""
+    file_path = Path(path) if path is not None else settings_path()
+    data = load(file_path)
+    sort = data.get(KEY_SORT)
+    if not isinstance(sort, dict):
+        sort = {}
+    sort[str(key)] = {"key": str(sort_key or ""), "descending": bool(descending)}
+    data[KEY_SORT] = sort
     return save(data, file_path)

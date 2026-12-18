@@ -29,6 +29,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from . import installers
 from . import registry_store
+from . import table_sort
 from .installers import Target
 
 # Подписи видов компонентов для таблицы «Установленные»
@@ -460,25 +461,33 @@ def filter_installed(rows: Sequence[InstalledRow], query: str = "", version: str
     return result
 
 
-def _row_sort_key(row: InstalledRow, key: str) -> Tuple[str, ...]:
-    """Ключ сортировки строки: главное поле + имя как второй ключ (стабильный порядок)."""
+def _row_sort_key(row: InstalledRow, key: str) -> Tuple[Any, ...]:
+    """Ключ сортировки строки: главное поле + имя как второй ключ (стабильный порядок).
+
+    §33: версия и дата сравниваются по смыслу (`table_sort`), а не строкой — «6.10» после
+    «6.9», «2026-12-18» после «2026-12-8».
+    """
     if key == SORT_KIND:
         return (row.kind.lower(), row.name.lower())
     if key == SORT_VERSION:
-        return (row.version.lower(), row.name.lower())
+        return (table_sort.version_key(row.version), row.name.lower())
     if key == SORT_DATE:
-        return (row.date, row.name.lower())
+        return (table_sort.date_key(row.date), row.name.lower())
     if key == SORT_ORIGIN:
         return (row.origin_key, row.name.lower())
     return (row.name.lower(),)
 
 
-def sort_installed(rows: Sequence[InstalledRow], key: str = SORT_NAME) -> List[InstalledRow]:
-    """§32: сортировка таблицы «Удаление» по имени/типу/версии/дате/источнику."""
+def sort_installed(rows: Sequence[InstalledRow], key: str = SORT_NAME,
+                   reverse: bool = False) -> List[InstalledRow]:
+    """§32: сортировка таблицы «Удаление» по имени/типу/версии/дате/источнику.
+
+    §33: `reverse=True` — обратный порядок (кнопка направления ↓ / клик по заголовку).
+    """
     chosen = str(key or SORT_NAME)
     if chosen not in SORT_KEYS:
         chosen = SORT_NAME
-    return sorted(rows, key=lambda row: _row_sort_key(row, chosen))
+    return sorted(rows, key=lambda row: _row_sort_key(row, chosen), reverse=bool(reverse))
 
 
 def installed_versions(rows: Sequence[InstalledRow]) -> List[str]:

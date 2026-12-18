@@ -15,6 +15,47 @@
 
 ## Записи
 
+## 18.12.2026 — §33: единая панель фильтров и сортировка по заголовку во всех 6 вкладках, drag-and-drop из Проводника под администратором, `.exe` и релиз `v1.0`
+
+* **Единая панель фильтров (`ui_widgets.py`, корень — Qt).** `FilterBar`: одна строка
+  `[🔎 Поиск] [фильтры вкладки] [Сортировка: … ↑/↓]`; поиск слева и растягивается, комбобоксы
+  сжимаются (`AdjustToMinimumContentsLengthWithIcon`), поэтому на 1000×700 и 900×620 строка не
+  ломается. Подключена ко всем 6 вкладкам: «Установка» (отчёт: поиск/тип/статус), «Удаление»
+  (своё-чужое/версия/тип), «Окружение Max» (версия Max/тип), «Анализ сцены» (статус-вердикт/тип
+  файла), «Проверка» (лог Max/своё-чужое/тип), «Оценка системы» (оценка). Сигналы `changed`,
+  `sortChanged`; выбор сортировки и направление сохраняются в `ui_settings.json` (`sort`).
+* **Сортировка по заголовку (`HeaderSort`).** Клик по столбцу — по возрастанию, повторный — реверс,
+  в заголовке `▲`/`▼`; согласование с комбобоксом «Сортировка»: последний выбор — приоритет
+  (`sort_choice`, `clear()`, `activate()`). Все 6 таблиц; столбцы без ключа (флажок, путь, статус
+  проверки) не сортируются.
+* **Ядро.** `deployer\table_sort.py` (новый: `natural_key`/`text_key`/`date_key`/`version_key` —
+  числа, версии, даты по смыслу, не строкой); `reverse` у `inventory.sort_installed`,
+  `environment_scan.sort_components` (+ ключ `SORT_MAXVERSION`), `health_check.sort_items`;
+  `scene_analysis.filter_plugins`/`sort_plugins`/`plugin_verdicts`/`plugin_categories`/
+  `plugin_category` (категория по расширению); `system_estimate.filter_details`/`sort_details`/
+  `detail_levels`; `ui_settings.table_sort`/`set_table_sort`.
+* **Drag-and-drop (`deployer\dragdrop.py`, новый).** Обход UIPI: `ChangeWindowMessageFilterEx`
+  (`WM_DROPFILES`, `WM_COPYDATA`, `0x0049`), `RevokeDragDrop`, `DragAcceptFiles`; `read_dropped_files`
+  (`DragQueryFileW`/`DragFinish`); `handle_native_message` (разбор `MSG`); `main.pyw`:
+  `QTimer.singleShot(0, setup_drag_and_drop)`, `nativeEvent` → `add_files_to_queue` (общий путь с
+  кнопкой выбора и `dropEvent`; `setAcceptDrops`/`dropEvent` оставлены). Возврат из `nativeEvent` —
+  `(False, 0)` без `super()`: в PySide6 базовый метод принимает только `shiboken6.VoidPtr`.
+* **Проверено:** `test\_check33.py` (удалён) — **160/160**: ядро (natural/date/version, reverse,
+  фильтры сцены/оценки, ui_settings), виджеты (порядок в строке, сигналы, ↑/↓, HeaderSort),
+  6 таблиц offscreen (клик по заголовку мышью, повторный — реверс, стрелки, синхронизация панели,
+  «показано: N из M», метаданные строки после сортировки), drag-drop (WinAPI-заглушки: 3 фильтра
+  сообщений, RevokeDragDrop, DragAcceptFiles, DragQueryFileW/DragFinish, `nativeEvent` → очередь,
+  пропуск неподдерживаемого), регресс (6 вкладок, справка, `APP_VERSION` 1.0); CI-эквивалент:
+  AST 32 файла / 0 ошибок, импорт ядра 18/18 без Qt.
+* **Сборка/релиз:** `py -3 build_exe.py` → `OUT\3Ds_Max_Script_Manager.exe` + `OUT\3DSM_Launcher.exe`
+  (PyInstaller 6.22.3, иконка, `--add-data system_requirements.json`); релиз `v1.0` перезалит
+  (`gh release upload --clobber`); коммит `§33`.
+* **Файлы:** `deployer\table_sort.py` (новый), `deployer\dragdrop.py` (новый), `ui_widgets.py`
+  (новый), `deployer\inventory.py`, `deployer\environment_scan.py`, `deployer\health_check.py`,
+  `deployer\scene_analysis.py`, `deployer\system_estimate.py`, `deployer\ui_settings.py`,
+  `main.pyw`, `README.md`, память (`changelog.md`, `backlog.md`, `project-map.md`,
+  `requirements-audit.md`), `_exchange\report.md`. `APP_VERSION` 1.0 не менялась.
+
 ## 18.12.2026 — §32: анализ сцены (MaxFind/мост, без `3dsmaxbatch`), фикс плашки, «Удаление» (фильтры/сортировка), памятка «где искать в Max»
 
 * **Анализ сцены (`deployer\scene_analysis.py`).** `3dsmaxbatch.exe` убран целиком (`BATCH_EXE_NAME`,
@@ -50,36 +91,7 @@
   `project-map.md`, `project-map_arch.md`, `requirements-audit.md`), `_exchange\report.md`.
   `APP_VERSION` 1.0 не менялась.
 
-## 18.12.2026 — §31: B35 (полный список макросов через файл-дамп), B36 (CI на GitHub — фикс UTF-8), `.exe`, релиз `v1.0`
-
-* **B35 — аудит и реализация.** Причина обрезки: `mcpH_execute_maxscript` (mcp_system.ms) режет
-  `output` жёстко на 32768 символах (`substring … + "\n...(truncated)"`), а `macros.list()` печатает
-  ~296 КБ. Варианты: (A) `execute_maxscript` — упирается в лимит; (B) параметры/пагинация у
-  `macros.list()` — их нет (`macros`: new/load/run/list/edit, `list()` возвращает `OkClass`, только
-  печать); (C) `execute_python`/`list_max_classes` — не про макросы; (D) **выбран**: дамп в файл —
-  MAXScript `openLog <файл> mode:"w" outputOnly:true` + `macros.list()` + `flushLog`/`closeLog`,
-  Python читает файл локально (мост localhost) и удаляет; (E) чтение Listener через .NET/Win32 —
-  хрупко; (F) скан папок — не «виден в Max»; (G) `read_text_file` моста (`maxChars` 200000) —
-  не нужен, файл на этой же машине. Реализовано в `deployer\mcp_bridge.py`: `MACRO_DUMP_NAME`,
-  `MACRO_DUMP_CODE`, `_dump_path_from_result`, `_read_dump`, `_list_macros_via_dump`; `list_macros`
-  — сначала дамп (полный список, `truncated=False`), при неудаче — прежний путь по `output`
-  (как §29, `truncated=True`); `BridgeUnavailable`/ошибки MAXScript — как раньше. Поведение
-  `health_check.bridge_macro_check` и плагинов не менялось.
-* **B36 — CI.** Оба прогона после §30+§28 — **красные**: `imports` (windows-latest) падал на
-  `print("Импортировано модулей: …")` — cp1252 stdout → `UnicodeEncodeError` (в `syntax` на ubuntu
-  всё зелено). Фикс: `env: PYTHONIOENCODING: utf-8` на уровне workflow + `sys.stdout.reconfigure(
-  encoding="utf-8", errors="replace")` в обоих питон-шагах; импорт ядра и раньше проходил (16/16).
-  Прогон после push: **50242446138** (`2d2ab18`) — `success`, оба задания зелёные (B36 закрыта).
-* **Живая проверка B35:** Max 2024 ENU с мостом — `list_macros()`: **1946** макросов (1924 имени),
-  `truncated=False`, файл-дамп удалён; прежний путь (`output`) — 221 строка, `truncated=True`.
-* **Проверено:** `test\_check31.py` (удалён) — **35/35** (юнит: код дампа, разбор пути, полный
-  список 1200 строк, fallback ×3, `BridgeUnavailable`, ошибка MAXScript; живой мост; `ci.yml`:
-  `PYTHONIOENCODING`, `reconfigure` в 2 шагах, YAML, оба шага проходят под `PYTHONIOENCODING=cp1252`,
-  без `reconfigure` — `UnicodeEncodeError`). `.exe` пересобраны, релиз `v1.0` перезалит (§31 C).
-* **Файлы:** `deployer\mcp_bridge.py`, `.github\workflows\ci.yml`, `README.md`, память
-  (`changelog.md`, `backlog.md`, `backlog_arch.md`, `project-map.md`, `project-map_arch.md`,
-  `requirements-audit.md`), `_exchange\report.md`; `OUT\*.exe` (не в git).
-
+> В `changelog_arch.md` перенесена дословно запись «18.12.2026 — §31: B35 (полный список макросов через файл-дамп), B36 (CI на GitHub — фикс UTF-8), `.exe`, релиз `v1.0`» (§33 — лимит 12 КБ).
 
 > В `changelog_arch.md` перенесена дословно запись «18.12.2026 — §30+§28: шапка/меню/подсказки/лаунчер → скриншоты, пересборка `.exe`, релиз `v1.0`» (§32 — лимит 12 КБ).
 

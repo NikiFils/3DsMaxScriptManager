@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import compat
+from . import table_sort
 from app_meta import APP_AUTHOR, APP_NAME, APP_TITLE, APP_VERSION
 
 # --- Типы компонентов окружения -------------------------------------------------------
@@ -571,12 +572,15 @@ SORT_KIND = "kind"
 SORT_VENDOR = "vendor"
 SORT_NAME = "name"
 SORT_VERSION = "version"
-SORT_KEYS: Tuple[str, ...] = (SORT_KIND, SORT_VENDOR, SORT_NAME, SORT_VERSION)
+SORT_MAXVERSION = "max_version"            # §33: сортировка по столбцу «3ds Max»
+SORT_KEYS: Tuple[str, ...] = (SORT_KIND, SORT_VENDOR, SORT_NAME, SORT_VERSION,
+                              SORT_MAXVERSION)
 SORT_LABELS: Dict[str, str] = {
     SORT_KIND: "тип → имя",
     SORT_VENDOR: "вендор → имя",
     SORT_NAME: "имя",
     SORT_VERSION: "версия (новее сверху)",
+    SORT_MAXVERSION: "версия 3ds Max",
 }
 
 
@@ -625,19 +629,28 @@ def filter_components(components: Sequence[EnvComponent], query: Any = "", kind:
 
 
 def sort_components(components: Sequence[EnvComponent],
-                    key: Any = SORT_KIND) -> List[EnvComponent]:
-    """Сортировка «Окружения Max»: по типу (`KIND_ORDER`), вендору, имени или версии продукта."""
+                    key: Any = SORT_KIND, reverse: bool = False) -> List[EnvComponent]:
+    """Сортировка «Окружения Max»: по типу (`KIND_ORDER`), вендору, имени или версии продукта.
+
+    §33: `reverse=True` — обратный порядок (кнопка направления ↓ / клик по заголовку);
+    столбец «3ds Max» — ключ `SORT_MAXVERSION` (версии Max как числа).
+    """
     order = {kind: index for index, kind in enumerate(KIND_ORDER)}
     items = list(components)
     if key == SORT_VENDOR:
-        items.sort(key=lambda item: (item.vendor.lower(), item.name.lower()))
+        items.sort(key=lambda item: (item.vendor.lower(), item.name.lower()),
+                   reverse=bool(reverse))
     elif key == SORT_NAME:
-        items.sort(key=lambda item: item.name.lower())
+        items.sort(key=lambda item: item.name.lower(), reverse=bool(reverse))
     elif key == SORT_VERSION:
         items.sort(key=lambda item: (tuple(-part for part in version_key(item.version)),
-                                     item.name.lower()))
+                                     item.name.lower()), reverse=bool(reverse))
+    elif key == SORT_MAXVERSION:
+        items.sort(key=lambda item: (table_sort.natural_key(item.max_version),
+                                     item.name.lower()), reverse=bool(reverse))
     else:
-        items.sort(key=lambda item: (order.get(item.kind, len(KIND_ORDER)), item.name.lower()))
+        items.sort(key=lambda item: (order.get(item.kind, len(KIND_ORDER)), item.name.lower()),
+                   reverse=bool(reverse))
     return items
 
 

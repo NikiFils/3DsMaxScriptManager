@@ -52,6 +52,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import inventory
 from . import mcp_bridge
 from . import registry_store
+from . import table_sort
 from .installers import Target
 
 # --- Статусы проверки ------------------------------------------------------------------
@@ -458,17 +459,24 @@ def filter_items(items: Sequence[CheckItem], origin: Any = ORIGIN_ALL, kind: Any
     return result
 
 
-def sort_items(items: Sequence[CheckItem], key: Any = SORT_NAME) -> List[CheckItem]:
-    """§20 A04: сортировка списка проверки — имя, вид, версия Max, своё/чужое."""
+def sort_items(items: Sequence[CheckItem], key: Any = SORT_NAME,
+               reverse: bool = False) -> List[CheckItem]:
+    """§20 A04: сортировка списка проверки — имя, вид, версия Max, своё/чужое.
+
+    §33: `reverse=True` — обратный порядок (кнопка направления ↓ / клик по заголовку);
+    версия Max сравнивается как числа (`table_sort`), а не строкой.
+    """
     result = list(items)
     if key == SORT_KIND:
-        result.sort(key=lambda item: (item.kind_label.lower(), item.name.lower()))
+        result.sort(key=lambda item: (item.kind_label.lower(), item.name.lower()),
+                    reverse=bool(reverse))
     elif key == SORT_VERSION:
-        result.sort(key=lambda item: (item.version, item.name.lower()))
+        result.sort(key=lambda item: (table_sort.version_key(item.version), item.name.lower()),
+                    reverse=bool(reverse))
     elif key == SORT_ORIGIN:
-        result.sort(key=lambda item: (item.origin, item.name.lower()))
+        result.sort(key=lambda item: (item.origin, item.name.lower()), reverse=bool(reverse))
     else:
-        result.sort(key=lambda item: item.name.lower())
+        result.sort(key=lambda item: item.name.lower(), reverse=bool(reverse))
     return result
 
 

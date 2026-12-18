@@ -555,3 +555,23 @@ fallback — `output`); B36 — CI на GitHub зелёный (`PYTHONIOENCODING
 «О программе»/«Справка» справа, ниже 6 вкладок на всю ширину), подсказки только по делу, лаунчер —
 короткая строка моста + серое пояснение (`BridgeState.hint`); §28 — 9 снимков, `.exe` пересобраны,
 релиз `v1.0` перезалит.
+
+## §33: перенесено из `project-map.md` §1 (дословно)
+
+§32: анализ сцены без `3dsmaxbatch` — закрытая через `MaxFind.exe` + офлайн-разбор `.max`
+(«Used Plug-Ins»), открытая — через мост (`SceneMissingPlugIns` + `pluginManager`), «сцена не та» →
+диалог; плашка `AutoDeploy_Notification` в блоке `( … )` (компилируется) + сломанные из `Startup`
+убираются; «Удаление» — фильтры/сортировка; памятка «где искать в Max» (`where_to_find`).
+
+## §33: перенесено из `project-map.md` §10 (дословно)
+
+19. §32: `test\_check32.py` (удалён) — **138/138**: офлайн-разбор `.max` (реальная сцена —
+    44 плагина, узлов 31; подмена MaxFind.exe), «MaxFind не найден», мост (подмена:
+    `SceneMissingPlugIns` + `pluginManager`, `analyze_open_scene`, «сцена не та»), нормализация
+    пути ×6, плашка (`local` не сверху, удаление сломанной), фильтры/сортировка «Удаления»
+    (ядро + offscreen), памятка по типам, регресс (6 вкладок, install/uninstall, справка).
+    Подробности — `requirements-audit.md` §5.32.
+
+## §33: перенесено из `project-map.md` §4 (дословно)
+
+| `launcher.pyw` (§18, §29, §30) | лаунчер tkinter: Python >= 3.15, `requirements.txt`, «О программе»/«Справка» (F1), CLI `--check/--install/--version/--help`; §29: `BridgeState`/`probe_bridge`/`bridge_installed`/`max_running`/`bridge_install_command` (vino3dx `install.ps1`, без `--client`)/`run_bridge_install`, строка-статус моста + кнопка «Установить мост» (предупреждение «закройте Max», лог, «перезапустите Max»), `WidgetTooltip`/`attach_tooltip` + галочка «Показывать подсказки», ширины колонок `Treeview` (`launcher_packages`); §30: `BridgeState.label` коротко + `BridgeState.hint`, `bridge_hint` (мелкий серый под строкой), подсказки без дублей; строки §24–§27 — `project-map_arch.md` (перенос §27) | Cline (по задаче) |

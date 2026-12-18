@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 from . import environment_scan
 from . import max_detect
 from . import mcp_bridge
+from . import table_sort
 
 # --- Имена файлов и значения по умолчанию ---------------------------------------------
 MAXFIND_EXE_NAME = "MaxFind.exe"           # утилита «External MAX File Finder» из папки Max
@@ -973,3 +974,129 @@ def format_report(result: SceneAnalysisResult) -> str:
         if not result.compared:
             lines.append("Сравнение с установленным отключено — показан список из Max.")
     return "\n".join(lines)
+
+
+# --- §33: фильтры и сортировка таблицы «Анализ сцены» ------------------------------------
+# Работает одинаково для закрытой сцены (MaxFind, офлайн) и открытой (мост): на входе —
+# `result.missing`, т.е. список `MissingPlugin`.
+
+SORT_NAME = "name"          # плагин / файл (столбец «Плагин / файл»)
+SORT_CLASS = "class"        # класс (столбец «Класс»)
+SORT_CLASS_ID = "class_id"  # класс (ID)
+SORT_VERDICT = "verdict"    # статус (вердикт)
+SORT_NOTE = "note"          # что делать / примечание
+PLUGIN_SORT_KEYS: Tuple[str, ...] = (SORT_NAME, SORT_CLASS, SORT_CLASS_ID,
+                                     SORT_VERDICT, SORT_NOTE)
+PLUGIN_SORT_LABELS: Dict[str, str] = {
+    SORT_NAME: "плагин / файл",
+    SORT_CLASS: "класс",
+    SORT_CLASS_ID: "класс (ID)",
+    SORT_VERDICT: "статус",
+    SORT_NOTE: "примечание",
+}
+#: Порядок вердиктов при сортировке по столбцу «Статус»: сначала то, чего не хватает
+VERDICT_ORDER: Dict[str, int] = {
+    VERDICT_MISSING: 0,
+    VERDICT_NOT_LOADED: 1,
+    VERDICT_OTHER_VERSION: 2,
+    VERDICT_INSTALLED: 3,
+    VERDICT_PRESENT: 4,
+}
+
+# --- Тип файла плагина (фильтр «Тип»): категория по расширению ---
+CATEGORY_PLUGIN = "plugin"
+CATEGORY_UTILITY = "utility"
+CATEGORY_FILTER = "filter"
+CATEGORY_MATERIAL = "material"
+CATEGORY_GUP = "gup"
+CATEGORY_OTHER = "other"
+PLUGIN_CATEGORY_ORDER: Tuple[str, ...] = (CATEGORY_PLUGIN, CATEGORY_UTILITY, CATEGORY_FILTER,
+                                          CATEGORY_MATERIAL, CATEGORY_GUP, CATEGORY_OTHER)
+PLUGIN_CATEGORY_LABELS: Dict[str, str] = {
+    CATEGORY_PLUGIN: "плагин (.dll/.dlm/.dlo…)",
+    CATEGORY_UTILITY: "утилита (.dlu/.dlt)",
+    CATEGORY_FILTER: "фильтр (.flt/.flr)",
+    CATEGORY_MATERIAL: "материал (.bmi/.bms)",
+    CATEGORY_GUP: "gup (.gup)",
+    CATEGORY_OTHER: "прочее",
+}
+PLUGIN_EXT_CATEGORY: Dict[str, str] = {
+    "dll": CATEGORY_PLUGIN, "dlm": CATEGORY_PLUGIN, "dlo": CATEGORY_PLUGIN,
+    "dlr": CATEGORY_PLUGIN, "dle": CATEGORY_PLUGIN, "dla": CATEGORY_PLUGIN,
+    "dlk": CATEGORY_PLUGIN, "dlc": CATEGORY_PLUGIN, "dlh": CATEGORY_PLUGIN,
+    "dlu": CATEGORY_UTILITY, "dlt": CATEGORY_UTILITY,
+    "flt": CATEGORY_FILTER, "flr": CATEGORY_FILTER,
+    "bmi": CATEGORY_MATERIAL, "bms": CATEGORY_MATERIAL,
+    "gup": CATEGORY_GUP,
+}
+
+
+def plugin_category(file_name: Any) -> str:
+    """§33: категория плагина по расширению файла (ключ `PLUGIN_CATEGORY_LABELS`)."""
+    name = str(file_name or "").strip().lower()
+    ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    return PLUGIN_EXT_CATEGORY.get(ext, CATEGORY_OTHER)
+
+
+def plugin_category_label(file_name: Any) -> str:
+    """§33: подпись категории для фильтра «Тип» («плагин (.dll/.dlm/.dlo…)»)."""
+    return PLUGIN_CATEGORY_LABELS.get(plugin_category(file_name), PLUGIN_CATEGORY_LABELS[
+        CATEGORY_OTHER])
+
+
+def plugin_categories(plugins: Sequence[MissingPlugin]) -> List[str]:
+    """§33: значения фильтра «Тип» — подписи категорий из строк (в порядке важности)."""
+    seen = {plugin_category(plugin.file_name) for plugin in plugins}
+    return [PLUGIN_CATEGORY_LABELS[key] for key in PLUGIN_CATEGORY_ORDER if key in seen]
+
+
+def plugin_verdicts(plugins: Sequence[MissingPlugin]) -> List[str]:
+    """§33: значения фильтра «Статус» — подписи вердиктов из строк (по важности)."""
+    seen = {str(getattr(plugin, "verdict", "") or "") for plugin in plugins}
+    ordered = sorted(seen, key=lambda value: VERDICT_ORDER.get(value, 99))
+    return [VERDICT_LABELS.get(value, value) for value in ordered if value]
+
+
+def filter_plugins(plugins: Sequence[MissingPlugin], query: Any = "", verdict: Any = "",
+                   category: Any = "") -> List[MissingPlugin]:
+    """§33: фильтр таблицы «Анализ сцены» — поиск, статус (вердикт), тип (категория)."""
+    needle = str(query or "").strip().lower()
+    wanted_verdict = str(verdict or "").strip()
+    wanted_category = str(category or "").strip()
+    result: List[MissingPlugin] = []
+    for plugin in plugins:
+        if wanted_verdict and wanted_verdict not in (plugin.verdict, plugin.verdict_label):
+            continue
+        if wanted_category and wanted_category not in (plugin_category(plugin.file_name),
+                                                       plugin_category_label(plugin.file_name)):
+            continue
+        if needle:
+            haystack = " ".join((plugin.title, plugin.class_name, plugin.class_id,
+                                 plugin.description, plugin.verdict_label, plugin.verdict_note,
+                                 plugin.matched)).lower()
+            if needle not in haystack:
+                continue
+        result.append(plugin)
+    return result
+
+
+def sort_plugins(plugins: Sequence[MissingPlugin], key: Any = SORT_NAME,
+                 reverse: bool = False) -> List[MissingPlugin]:
+    """§33: сортировка таблицы «Анализ сцены» — плагин, класс, ID, статус, примечание."""
+    chosen = str(key or SORT_NAME)
+    items = list(plugins)
+    if chosen == SORT_CLASS:
+        items.sort(key=lambda p: (table_sort.natural_key(p.class_name),
+                                  table_sort.natural_key(p.title)), reverse=bool(reverse))
+    elif chosen == SORT_CLASS_ID:
+        items.sort(key=lambda p: (table_sort.natural_key(p.class_id),
+                                  table_sort.natural_key(p.title)), reverse=bool(reverse))
+    elif chosen == SORT_VERDICT:
+        items.sort(key=lambda p: (VERDICT_ORDER.get(p.verdict, 99),
+                                  table_sort.natural_key(p.title)), reverse=bool(reverse))
+    elif chosen == SORT_NOTE:
+        items.sort(key=lambda p: (table_sort.natural_key(p.verdict_note),
+                                  table_sort.natural_key(p.title)), reverse=bool(reverse))
+    else:
+        items.sort(key=lambda p: table_sort.natural_key(p.title), reverse=bool(reverse))
+    return items

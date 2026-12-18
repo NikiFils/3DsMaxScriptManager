@@ -1,102 +1,93 @@
-# Отчёт §32 — анализ сцены (MaxFind/мост, без `3dsmaxbatch`), фикс `AutoDeploy_Notification`, «Удаление» (сортировка/фильтры), памятка «где искать в Max», плашка
+# Отчёт §33 — единая панель фильтров и сортировка по заголовку (6 вкладок), drag-and-drop из Проводника под администратором, `.exe`, релиз `v1.0`
 
-> **Scope Warning:** > 5 файлов: `deployer\scene_analysis.py`, `deployer\installers.py`,
-> `deployer\inventory.py`, `main.pyw`, `README.md`, память (`changelog.md`, `changelog_arch.md`,
-> `backlog.md`, `project-map.md`, `project-map_arch.md`, `requirements-audit.md`),
-> `_exchange\report.md`. `APP_VERSION` 1.0 не менялась; `old\`, существующие файлы `test\`,
-> `OUT\`, `screenshots\`, `GitHub\`, `стартовый пакет` не менялись; Max не запускался/не
-> трогался (мост `127.0.0.1:8765` был недоступен); `_exchange\task.md` не перезаписывался.
+> **Scope Warning:** > 5 файлов: `ui_widgets.py` (новый), `deployer\table_sort.py` (новый),
+> `deployer\dragdrop.py` (новый), `deployer\inventory.py`, `deployer\environment_scan.py`,
+> `deployer\health_check.py`, `deployer\scene_analysis.py`, `deployer\system_estimate.py`,
+> `deployer\ui_settings.py`, `main.pyw`, `README.md`, память (`changelog.md` + архив,
+> `backlog.md` + архив, `project-map.md` + архив, `requirements-audit.md`), `_exchange\report.md`.
+> `APP_VERSION` 1.0 не менялась; `old\`, `test\`, `OUT\` (кроме `.exe`), `screenshots\`, `GitHub\`,
+> `стартовый пакет`, `_exchange\task.md` не менялись.
 
 ## 0. Pre-flight
 
-Трассировка до правок: `scene_analysis.py`: `BATCH_EXE_NAME` (:52), `run_probe`/`batch_command`/
-`_kill_process_tree`/`_license_note` (:534–674), `analyze_scene` (:884), `_norm_scene_path` (:439),
-`build_open_scene_probe` (:391); `main.pyw`: `_create_notification_script` (:643–668, `local
-installedFiles` верхнего уровня → `Compile error: no local declarations at top level`),
-`refresh_installed_table` (:1476), `delete_selected` (:1847, метаданные строки в `Qt.UserRole`);
-`installers.py`: `_write_macro_wrapper` (:272, Category `AutoDeploy`). Факты (только чтение):
-`MaxFind.exe` — «External MAX File Finder» 26.1.0.2270, окно-диалог (CLI/результата нет); в
-`test\_сцена на тест\64995_16 cm Blister.max` есть «Used Plug-Ins» (44 DLL: 36 в Max 2024, 8 нет —
-V-Ray ×6, `mrmaterialattribs.gup`, `quad chamfer.dlm`) и `Total: 31`.
-
-**Варианты закрытого анализа:** A) запускать `MaxFind.exe` — GUI без CLI; B) `3dsmaxbatch.exe` —
-запрещён; **C) логика MaxFind офлайн**: `MaxFind.exe` как признак + чтение «Used Plug-Ins» из
-`.max` и сверка с `plugins`/`stdplugs` и сканом окружения — **выбран**; D) полный разбор OLE
-(CFB, `DllDirectory`) — тяжело и хрупко.
+Трассировка: `main.pyw` — фильтры «Удаления» (:1166–1209), «Окружения» (:1232–1265), «Проверки»
+(:1374–1419), таблицы (:1083–1091, :1161–1171, :1348–1365, :1392–1404, :1477–1499),
+`add_report_row` (:1529), `browse_files`/`dropEvent` (:1510–1527), `apply_*_filters`; ядро —
+`inventory.sort_installed`, `environment_scan.SORT_KEYS`/`sort_components`,
+`health_check.sort_items`. Конфликты: `deployer\` без Qt (CI `imports`) → общий виджет в корень
+(`ui_widgets.py`); в `nativeEvent` PySide6 6.12 `super()` не принимает указатель как `int`.
+Варианты: (A) править фильтры по месту — разнобой; **(B) выбран** общий `FilterBar` +
+`HeaderSort` + ключи сортировки в ядре; (C) только `setSortingEnabled` — строковая сортировка и
+конфликт с комбобоксом. Drag-drop: (A) только кнопка; **(B) выбран** обход UIPI
+(`ChangeWindowMessageFilterEx` ×3 + `RevokeDragDrop` + `DragAcceptFiles`, `WM_DROPFILES` в
+`nativeEvent`); (C) запуск без прав — нельзя.
 
 ## 1. Что изменено
 
-* `deployer\scene_analysis.py`: `3dsmaxbatch`-путь убран целиком; `MAXFIND_EXE_NAME`,
-  `MAXFIND_NOT_FOUND_MESSAGE`, `find_maxfind`, `MaxFileScan`, `scan_max_file` (ASCII+UTF‑16LE
-  строки: имена плагинов, `Total`/`Objects`/`Faces`), `installed_plugin_files` (рекурсивно, до 3
-  уровней), `match_required` (+ вердикт `present` «есть в Max»), `_decide_verdict`,
-  `analyze_open_scene`, `bridge_scene_decision`, `same_scene_path`/`_norm_scene_path` (регистр,
-  слэши, кириллица, `\\?\`, `realpath`, имя/хвост), статусы `no_maxfind`/`bridge_unavailable`/
-  `no_open_scene`; зонд моста + `pluginManager.plugins()/classes()` (`SDM_PLUGIN_COUNT`/
-  `SDM_CLASS_COUNT`); `format_report`/`summary` обновлены.
-* `deployer\installers.py`: `where_to_find`, `macro_category`, `build_notification_script`,
-  `write_notification`, `is_broken_notification`, `remove_broken_notifications`.
-* `deployer\inventory.py`: `InstalledRow`, `installed_rows`, `filter_installed`, `sort_installed`,
-  `installed_versions`, `installed_kinds`, `ORIGIN_*`.
-* `main.pyw`: кнопка «🧿 Открытая сцена (мост)», диалог «сцена не та» (`ask_other_scene`:
-  анализировать открытую / открыть в Max / открыть в MaxFind / офлайн / отмена), `_open_in_maxfind`,
-  `_open_scene_in_max`, `SceneAnalysisWorker(open_scene=True)`, фильтры/сортировка «Удаления»
-  (`del_origin`/`del_version`/`del_kind`/`del_sort`/`del_search`, `apply_installed_filters`),
-  строка «🧭 … где искать в Max» в журнале и подсказка у строки «Отчёта установки», плашка через
-  ядро, справка; `README.md` — строки «Анализ сцены»/«Удаление». Память: `changelog.md` (+архив),
-  `backlog.md` (B37–B39), `project-map.md` (+архив), `requirements-audit.md` §5.32.
+* `ui_widgets.py` (новый): `FilterBar` (одна строка: поиск → фильтры → сортировка ↑/↓;
+  `changed`/`sortChanged`, `set_sort_key`/`set_descending`/`sort_choice`), `HeaderSort` (клик по
+  заголовку: asc → повторный desc, `▲`/`▼`, `clear`/`activate`/`sort_choice`),
+  `report_row`/`report_status_key`/`report_kinds`/`filter_report_rows`/`sort_report_rows`.
+* `deployer\table_sort.py` (новый): `natural_key`/`text_key`/`date_key`/`version_key`.
+* `deployer\dragdrop.py` (новый): `enable_drag_and_drop` (`ChangeWindowMessageFilterEx` для
+  `WM_DROPFILES`/`WM_COPYDATA`/`0x0049`, `RevokeDragDrop`, `DragAcceptFiles`), `read_dropped_files`
+  (`DragQueryFileW`/`DragFinish`), `message_from_native`/`handle_native_message`, `WinApi` (ctypes).
+* Ядро: `reverse` у `inventory.sort_installed`, `environment_scan.sort_components` (+ ключ
+  `SORT_MAXVERSION`), `health_check.sort_items`; `scene_analysis.filter_plugins`/`sort_plugins`/
+  `plugin_verdicts`/`plugin_categories`/`plugin_category`; `system_estimate.filter_details`/
+  `sort_details`/`detail_levels`; `ui_settings.table_sort`/`set_table_sort` (`sort` в json).
+* `main.pyw`: 6 панелей + `HeaderSort` на всех 6 таблицах (`_wire_filter_bar`,
+  `_on_filter_changed`, `_on_header_sorted`, `_restore/_remember_sort_state`,
+  `_fill_filter_combo`), строки «Отчёта установки» → `_report_rows` (поиск/тип/статус),
+  «Анализ сцены» → `_scene_plugins` (статус/тип/поиск + «показано: N из M»), «Оценка системы» →
+  `_estimate_details`; `add_files_to_queue`, `setup_drag_and_drop`, `nativeEvent` (`WM_DROPFILES`
+  → очередь, иначе `(False, 0)`); справка; `README.md`.
 
 ## 2. Почему так
 
-* Закрытая сцена: `MaxFind.exe` — GUI, а `.max` сам хранит список «Used Plug-Ins»; офлайн-разбор
-  даёт тот же ответ без запуска Max и без лицензии (проверено на реальной сцене: 36/44 в Max 2024).
-  Нет Max/MaxFind → честное «MaxFind не найден — анализ сцены невозможен».
-* Открытая сцена: зонд моста (`SceneMissingPlugIns`) + сводка `pluginManager` (в try/catch —
-  если методы отличаются, сводка просто пустая); путь сравнивается нормализованно, «сцена не та» —
-  диалог, а не молчаливый выбор.
-* Плашка: весь код в блоке `( … )`, `local` внутри — `Compile error` ушёл; сломанные плашки
-  прежних запусков удаляются при установке (`remove_broken_notifications`).
-* «Удаление»: чистые функции в ядре (headless-тесты), метаданные строки в `Qt.UserRole` не
-  менялись — выбор и удаление работают как раньше.
-* Память: `project-map.md` был на пределе 12 КБ — блоки §31/§30 перенесены дословно в архив.
+* Единый вид — один класс `FilterBar`; порядок «поиск (растягивается) → фильтры → сортировка
+  ↑/↓» одинаков во всех вкладках, комбобоксы сжимаются (`AdjustToMinimumContentsLength…`) — на
+  1000×700 и 900×620 строка остаётся одной (проверено по геометрии offscreen).
+* `HeaderSort`: стрелка в тексте заголовка; «последний выбор» — клик по заголовку синхронизирует
+  комбобокс и ↑/↓, любое изменение в панели снимает стрелку; типы — `natural_key`/`date_key`/
+  `version_key` («10» после «9», «6.10» после «6.9», «2026-12-18» после «2026-12-8»).
+* Drag-drop: UIPI не пускает `WM_DROPFILES` от Проводника к окну с правами администратора —
+  фильтр сообщений разрешает, `RevokeDragDrop` снимает OLE-цель, `DragAcceptFiles` включает
+  `WM_DROPFILES`; пути идут в очередь тем же путём, что кнопка выбора. `super().nativeEvent` не
+  зовём (PySide6 требует `VoidPtr`) — возврат `(False, 0)`.
 
 ## 3. Как проверено
 
-`test\_check32.py` (удалён) — **138/138**: офлайн-разбор (реальная сцена — 44 плагина/31 узел;
-синтетика; подмена `MaxFind.exe`; 36 `present` + 8 «не хватает» на реальных папках Max 2024);
-«MaxFind не найден»/нет Max; мост (подмена `execute_maxscript`): `SceneMissingPlugIns` +
-`pluginManager`, `analyze_open_scene` (123/456), «сцена не та» → `other_scene` + fallback на
-MaxFind, обрыв моста → fallback; нормализация пути ×6 (кириллица/регистр/слэши/`\\?\`/realpath/
-имя); плашка (первая строка кода `(`, `local` не в нулевой колонке, скобки, текст «Customize →
-Customize User Interface → Category AutoDeploy», самоудаление, старый формат распознан сломанным,
-удаляется только сломанный); «Удаление» — фильтры/сортировка (ядро) + offscreen-таблица
-(«показано: 2 из 3», поиск, дата, версия) + удаление отфильтрованной строки (верный `meta`);
-памятка по типам (.ms/.mse/.py/.mcr/.dlu/.dlt/.flt/.dlo/.dlr/.gup/.dll/.mzp); регресс: 6 вкладок,
-`.ms` install → `.mcr` Category AutoDeploy → `verify_install` → `uninstall_record`, справка,
-`APP_VERSION` 1.0. CI-импорт ядра — 16/16. Временные файлы и тест удалены.
+`test\_check33.py` (удалён) — **160/160**: ядро (`table_sort`, `reverse`, фильтры/сортировка
+сцены и оценки, `ui_settings.table_sort`); виджеты (порядок в строке, сигналы, ↑/↓, стрелки);
+offscreen-окно — 6 панелей в одну строку на 1000×700 и 900×620, клик по заголовку во всех 6
+таблицах (1-й — asc, 2-й — реверс, синхронизация панели), фильтры/поиск/счётчики, метаданные
+строки «Удаления» после сортировки; drag-drop (заглушки WinAPI: 3 сообщения, `RevokeDragDrop`,
+`DragAcceptFiles`, `DragQueryFileW`/`DragFinish`, `nativeEvent` → очередь, пропуск
+неподдерживаемого, `setup_drag_and_drop`); регресс (6 вкладок, справка, `APP_VERSION` 1.0).
+CI-эквивалент: AST 32 файла / 0 ошибок, импорт ядра 18/18 без Qt. Сборка: `py -3 build_exe.py`
+→ `OUT\3Ds_Max_Script_Manager.exe` 48 683 009 Б (sha256 `b9cdd364…b0bf7`), `OUT\3DSM_Launcher.exe`
+13 185 642 Б (sha256 `9644140b…a02aeb`); в корневом архиве `system_requirements.json`, в PYZ —
+`ui_widgets`, `deployer.dragdrop`, `deployer.table_sort`; лаунчер `--version` → «3ds Max Script
+Manager 1.0 (3DSM)», `--check` → «всё на месте». `gh release upload v1.0 … --clobber`,
+`gh release view v1.0 --json`: 2 ассета, не draft, digest = локальный sha256.
 
 ## 4. Ручная проверка
 
-1. Вкладка «Анализ сцены» → «Выбрать .max» → «Проверить сцену»: таблица плагинов с вердиктами
-   «есть в Max» / «не хватает», сводка «плагинов в сцене: N; не хватает: K».
-2. Запустить Max с мостом и открыть сцену → «🧿 Открытая сцена (мост)» → плагинов/классов в отчёте;
-   при другой открытой сцене «Проверить сцену» показывает диалог выбора.
-3. Вкладка «Удаление»: фильтры/сортировка/поиск, счётчик «показано: N из M», «Удалить выбранное».
-4. Установить `.ms` в Max → в журнале «🧭 … где искать в Max», при запуске Max — плашка без ошибки
-   компиляции.
+1. `py -3 main.pyw` → на каждой из 6 вкладок над таблицей одна строка: поиск, фильтры, сортировка ↑/↓.
+2. Клик по заголовку — сортировка и `▲`; повторный — `▼`; выбор в «Сортировке» снимает стрелку;
+   сортировка и направление запоминаются после перезапуска.
+3. Перетащить `.ms`/`.dlu` из Проводника в окно (запуск от администратора) — файлы в очереди.
 
 ## 5. Не делалось / осталось
 
-* Живой Max с мостом в этой задаче не проверялся (мост был недоступен): `pluginManager.plugins()/
-  classes()` и `loadMaxFile … quiet:true` («Открыть выбранную в Max») — заведено B37.
-* Старые тесты §12 (`test\_check12.py`, `_smoke12.py`) привязаны к удалённому `3dsmaxbatch`-пути —
-  B38 (test\ — чтение, решает Заказчик).
-* Пересборка `OUT\*.exe` и перезалив релиза `v1.0` — B39 (в §32 не делалось).
-* `APP_VERSION 1.0` не менялась; лицензия не менялась.
+* Живая проверка drag-and-drop в окне от администратора (реальный Проводник + UAC) — B40.
+* B37 (живой Max с мостом) и B38 (старые тесты §12) — как есть.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: deployer/scene_analysis.py, deployer/installers.py, deployer/inventory.py, main.pyw, README.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/backlog.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
-VALIDATION: test/_check32.py (удалён) — 138/138 (офлайн-разбор .max: реальная сцена 44 плагина/31 узел, MaxFind-подмена, «MaxFind не найден», мост-подмена SceneMissingPlugIns+pluginManager, «сцена не та»/fallback, нормализация пути ×6, плашка без top-level local + удаление сломанной, фильтры/сортировка «Удаления» в ядре и offscreen, удаление отфильтрованной строки, памятка по типам, регресс 6 вкладок/install-uninstall/справка/APP_VERSION 1.0); CI-импорт ядра 16/16; test/_check32.py и временные файлы удалены; git status — только изменённые файлы
-NEXT_ACTION: Запустить Max 2024 с мостом и проверить «🧿 Открытая сцена (мост)» (плагинов/классов > 0) и «Проверить сцену» на реальной сцене (B37).
+CHANGED_FILES: ui_widgets.py, deployer/table_sort.py, deployer/dragdrop.py, deployer/inventory.py, deployer/environment_scan.py, deployer/health_check.py, deployer/scene_analysis.py, deployer/system_estimate.py, deployer/ui_settings.py, main.pyw, README.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
+VALIDATION: test/_check33.py (удалён) — 160/160 (ядро: table_sort/reverse/фильтры сцены и оценки/ui_settings; FilterBar/HeaderSort; 6 таблиц offscreen: клик по заголовку, реверс, стрелки, одна строка на 1000×700 и 900×620, «показано: N из M», метаданные «Удаления»; drag-drop: WinAPI-заглушки, nativeEvent → очередь; регресс 6 вкладок/справка/APP_VERSION 1.0); CI-эквивалент AST 32/0, импорт ядра 18/18 без Qt; build_exe.py → OUT\3Ds_Max_Script_Manager.exe 48 683 009 Б + OUT\3DSM_Launcher.exe 13 185 642 Б, лаунчер --version/--check ок; gh release v1.0 перезалит --clobber, 2 ассета, digest = sha256
+NEXT_ACTION: Запустить OUT\3Ds_Max_Script_Manager.exe от администратора и перетащить файл из Проводника в окно — проверить, что он попал в очередь (B40).
 ---END---
+

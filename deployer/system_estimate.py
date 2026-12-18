@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import max_versions
+from . import table_sort
 
 DISCLAIMER = ("Оценка по справочнику системных требований Autodesk и данным этого "
               "компьютера — не гарантия работы.")
@@ -970,3 +971,59 @@ def format_system_estimate(estimate: SystemEstimate) -> str:
 def format_scene_estimate(estimate: SceneEstimate) -> str:
     """Текст отчёта оценки сцены: вердикт, факторы нагрузки, примечания, оговорка."""
     return "\n".join(estimate.detail_lines())
+
+
+# --- §33: фильтры и сортировка таблицы «Оценка системы» ----------------------------------
+
+DETAIL_SORT_PARAM = "param"     # столбец «Параметр»
+DETAIL_SORT_LEVEL = "level"     # столбец «Оценка»
+DETAIL_SORT_KEYS: Tuple[str, ...] = (DETAIL_SORT_PARAM, DETAIL_SORT_LEVEL)
+DETAIL_SORT_LABELS: Dict[str, str] = {
+    DETAIL_SORT_PARAM: "параметр",
+    DETAIL_SORT_LEVEL: "оценка",
+}
+#: Порядок уровней при сортировке по столбцу «Оценка»: сначала то, что не в норме
+LEVEL_ORDER: Dict[str, int] = {
+    LEVEL_LOW: 0,
+    LEVEL_TIGHT: 1,
+    LEVEL_OK: 2,
+    LEVEL_UNKNOWN: 3,
+}
+
+
+def detail_levels(details: Sequence[CheckDetail]) -> List[str]:
+    """§33: значения фильтра «Оценка» — подписи уровней из строк (по важности)."""
+    seen = {detail.level for detail in details}
+    return [LEVEL_LABELS[level] for level in sorted(seen, key=lambda value: LEVEL_ORDER.get(
+        value, 99))]
+
+
+def filter_details(details: Sequence[CheckDetail], query: Any = "",
+                   level: Any = "") -> List[CheckDetail]:
+    """§33: фильтр таблицы «Оценка системы» — поиск (параметр/значения/примечание) и оценка."""
+    needle = str(query or "").strip().lower()
+    wanted_level = str(level or "").strip()
+    result: List[CheckDetail] = []
+    for detail in details:
+        if wanted_level and wanted_level not in (detail.level, detail.level_label):
+            continue
+        if needle:
+            haystack = " ".join((detail.title, detail.required, detail.actual,
+                                 detail.level_label, detail.note)).lower()
+            if needle not in haystack:
+                continue
+        result.append(detail)
+    return result
+
+
+def sort_details(details: Sequence[CheckDetail], key: Any = DETAIL_SORT_PARAM,
+                 reverse: bool = False) -> List[CheckDetail]:
+    """§33: сортировка таблицы «Оценка системы» — по параметру или по оценке."""
+    chosen = str(key or DETAIL_SORT_PARAM)
+    items = list(details)
+    if chosen == DETAIL_SORT_LEVEL:
+        items.sort(key=lambda d: (LEVEL_ORDER.get(d.level, 99),
+                                  table_sort.natural_key(d.title)), reverse=bool(reverse))
+    else:
+        items.sort(key=lambda d: table_sort.natural_key(d.title), reverse=bool(reverse))
+    return items

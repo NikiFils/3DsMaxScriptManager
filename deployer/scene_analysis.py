@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import environment_scan
 from . import max_detect
+from . import mcp_bridge
 
 # --- Имена файлов и значения по умолчанию ---------------------------------------------
 BATCH_EXE_NAME = "3dsmaxbatch.exe"
@@ -380,6 +381,154 @@ def parse_probe_output(text: Any) -> ProbeData:
                                                   class_id=class_id,
                                                   description=description))
     return data
+
+
+# --- §27 (B01): открытая сцена через мост 3dsmax-mcp -----------------------------------
+
+BRIDGE_SOURCE = "мост 3dsmax-mcp (сцена открыта в 3ds Max)"
+
+
+def build_open_scene_probe() -> str:
+    """MAXScript-зонд для **уже открытой** сцены: тот же формат `SDM_*`, что у зонда batch.
+
+    Через мост `3dsmax-mcp` спрашиваем запущенный Max про открытую сцену: недостающие
+    плагины (`SceneMissingPlugIns`), число узлов и классы объектов. Ничего не загружаем
+    и не сохраняем — чужую сессию 3ds Max не трогаем.
+    """
+    return "\n".join([
+        "-- Зонд открытой сцены (3ds Max Script Manager, §27). Только чтение: сцену НЕ загружаем и НЕ сохраняем.",
+        "(",
+        '    format "SDM_BEGIN\\n"',
+        '    format "SDM_LOADED\\t1\\n"',
+        '    local missingCount = 0',
+        '    local apiError = ""',
+        "    try ( missingCount = SceneMissingPlugIns.GetMissingPlugInCount() ) catch ( apiError = getCurrentException() )",
+        '    if apiError != "" do format "SDM_API_ERROR\\t%\\n" apiError',
+        '    format "SDM_MISSING_COUNT\\t%\\n" (missingCount as string)',
+        "    for i = 1 to missingCount do",
+        "    (",
+        '        local fileName = ""',
+        '        local className = ""',
+        '        local classId = ""',
+        '        local descr = ""',
+        '        try ( fileName = (SceneMissingPlugIns.GetMissingPlugInFileName i) as string ) catch ( fileName = "" )',
+        '        try ( className = (SceneMissingPlugIns.GetMissingPlugInClassName i) as string ) catch ( className = "" )',
+        '        try ( classId = (SceneMissingPlugIns.GetMissingPlugInClassID i) as string ) catch ( classId = "" )',
+        '        try ( descr = (SceneMissingPlugIns.GetMissingPlugInDescription i) as string ) catch ( descr = "" )',
+        '        format "SDM_MISSING\\t%\\t%\\t%\\t%\\n" fileName className classId descr',
+        "    )",
+        "    local nodeCount = 0",
+        "    local classList = #()",
+        "    try (",
+        "        for o in objects do",
+        "        (",
+        "            local cn = (classOf o) as string",
+        "            if (findItem classList cn == 0) do append classList cn",
+        "        )",
+        "        nodeCount = objects.count",
+        "    ) catch ( classList = #() )",
+        '    format "SDM_NODES\\t%\\n" (nodeCount as string)',
+        '    format "SDM_CLASSES\\t%\\n" (classList as string)',
+        '    format "SDM_END\\n"',
+        '    "OK"',
+        ")",
+        "",
+    ])
+
+
+def _norm_scene_path(value: Any) -> str:
+    """Путь сцены для сравнения: без кавычек, стандартные разделители, нижний регистр."""
+    text = str(value or "").strip().strip('"').strip()
+    if not text:
+        return ""
+    try:
+        text = os.path.normpath(text)
+    except (TypeError, ValueError):
+        pass
+    return os.path.normcase(text)
+
+
+def _bridge_kwargs(bridge: Any) -> Dict[str, Any]:
+    """Адрес моста из `BridgeInfo` (для подмены в тестах — свои host/port)."""
+    kwargs: Dict[str, Any] = {}
+    host = getattr(bridge, "host", None)
+    port = getattr(bridge, "port", None)
+    if host:
+        kwargs["host"] = host
+    if port:
+        kwargs["port"] = int(port)
+    return kwargs
+
+
+def probe_open_scene_via_bridge(bridge: Any, *,
+                                log: Optional[Callable[[str], None]] = None
+                                ) -> Optional[ProbeData]:
+    """Спросить открытую сцену через мост: `ProbeData` или `None` (мост не ответил)."""
+    try:
+        result = mcp_bridge.execute_maxscript(build_open_scene_probe(), read_only=True,
+                                              **_bridge_kwargs(bridge))
+    except mcp_bridge.BridgeError as error:
+        if log:
+            log(f"⚠️ Мост {mcp_bridge.BRIDGE_NAME}: не удалось спросить сцену — {error}")
+        return None
+    output = mcp_bridge.maxscript_output(result)
+    if not str(output or "").strip():
+        if log:
+            log(f"⚠️ Мост {mcp_bridge.BRIDGE_NAME}: пустой ответ зонда открытой сцены")
+        return None
+    parsed = parse_probe_output(output)
+    if not parsed.loaded:
+        if log:
+            log(f"⚠️ Мост {mcp_bridge.BRIDGE_NAME}: зонд открытой сцены не выполнился"
+                + (f" — {parsed.error}" if parsed.error else ""))
+        return None
+    return parsed
+
+
+def analyze_open_scene_via_bridge(scene: Path, *, bridge: Any = None, compare: bool = True,
+                                  components: Optional[Sequence[environment_scan.EnvComponent]] = None,
+                                  max_root: Any = None, max_version: str = "",
+                                  versions: Optional[Sequence[Dict[str, Any]]] = None,
+                                  log: Optional[Callable[[str], None]] = None
+                                  ) -> Optional[SceneAnalysisResult]:
+    """§27: разобрать сцену через мост, если она уже открыта в запущенном Max.
+
+    Возвращает результат или `None` — тогда работает прежний путь через `3dsmaxbatch.exe`
+    (мост выключен `bridge=False`, недоступен, или в Max открыта другая сцена).
+    """
+    if bridge is False:
+        return None
+    info = bridge if bridge is not None else mcp_bridge.probe()
+    if not getattr(info, "available", False):
+        if log:
+            log(f"ℹ️ Мост {mcp_bridge.BRIDGE_NAME} недоступен "
+                f"({getattr(info, 'error', '') or 'нет ответа'}) — используется 3dsmaxbatch.exe")
+        return None
+    opened = str(getattr(info, "scene_file", "") or "")
+    if _norm_scene_path(opened) != _norm_scene_path(scene):
+        if log:
+            log(f"ℹ️ Мост {mcp_bridge.BRIDGE_NAME}: в Max открыта другая сцена "
+                f"({opened or 'сцена не открыта'}) — используется 3dsmaxbatch.exe")
+        return None
+    started = time.monotonic()
+    parsed = probe_open_scene_via_bridge(info, log=log)
+    if parsed is None:
+        return None
+    wanted_version = str(max_version or getattr(info, "version", "") or "")
+    max_root_path, version = resolve_max(max_root, wanted_version, versions)
+    missing = match_missing(parsed.missing, components=components, max_root=max_root_path,
+                            max_version=version, compare=compare)
+    patches = installed_patches(components, version) if compare else ()
+    elapsed = time.monotonic() - started
+    if log:
+        log(f"🔎 Мост {mcp_bridge.BRIDGE_NAME}: сцена {scene.name} открыта в 3ds Max "
+            f"{getattr(info, 'version', '') or version or '?'} — узлов {parsed.nodes}, "
+            f"не хватает плагинов: {len(missing)}")
+    return SceneAnalysisResult(
+        scene=str(scene), status=STATUS_OK, loaded=True, missing=missing,
+        classes=parsed.classes, nodes=parsed.nodes, patches=patches,
+        max_version=version, max_root=str(max_root_path or ""), elapsed=elapsed,
+        source=BRIDGE_SOURCE, compared=bool(compare))
 
 
 # --- Запуск 3dsmaxbatch.exe ------------------------------------------------------------
@@ -737,18 +886,20 @@ def analyze_scene(scene_path: Any, *, max_root: Any = None, max_version: str = "
                   timeout: float = DEFAULT_TIMEOUT, compare: bool = True,
                   components: Optional[Sequence[environment_scan.EnvComponent]] = None,
                   batch_exe: Any = None, workdir: Any = None,
-                  log: Optional[Callable[[str], None]] = None
+                  log: Optional[Callable[[str], None]] = None, bridge: Any = None
                   ) -> SceneAnalysisResult:
     """Проанализировать сцену `.max`: какие плагины нужны и чего не хватает.
 
-    Запускает `3dsmaxbatch.exe` (только чтение: сцена не сохраняется) с MAXScript-
-    зондом, разбирает файл результата и сравнивает недостающее с установленным.
+    §27 (B01): если мост `3dsmax-mcp` отвечает и **эта же сцена открыта** в запущенном
+    3ds Max — спрашиваем Max напрямую (сцену не загружаем, чужую сессию не трогаем).
+    Иначе — прежний путь: запускает `3dsmaxbatch.exe` (только чтение: сцена не сохраняется)
+    с MAXScript-зондом, разбирает файл результата и сравнивает недостающее с установленным.
     Никогда не бросает исключений: любой отказ — это статус в результате.
 
     Параметры для headless-тестов: `versions` (список установок Max),
     `batch_exe` (подмена `3dsmaxbatch.exe`), `workdir` (папка для файлов зонда —
     не удаляется), `components` (подмена скана окружения), `compare=False` — без
-    сравнения с установленным.
+    сравнения с установленным, `bridge` (подмена моста; `False` — мост не спрашивать).
     """
     scene_text = str(scene_path or "")
     scene = Path(scene_text) if scene_text else None
@@ -765,6 +916,13 @@ def analyze_scene(scene_path: Any, *, max_root: Any = None, max_version: str = "
     if scene.suffix.lower() != ".max":
         return failed(STATUS_NO_SCENE,
                       f"это не сцена .max (расширение «{scene.suffix or 'нет'}»): {scene.name}")
+
+    # §27: сцена уже открыта в запущенном Max и мост отвечает — разбор без 3dsmaxbatch
+    via_bridge = analyze_open_scene_via_bridge(
+        scene, bridge=bridge, compare=compare, components=components, max_root=max_root,
+        max_version=version, versions=versions, log=log)
+    if via_bridge is not None:
+        return via_bridge
 
     max_root_path, version = resolve_max(max_root, version, versions)
     if max_root_path is None:

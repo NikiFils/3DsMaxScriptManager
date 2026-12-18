@@ -15,6 +15,43 @@
 
 ## Записи
 
+## 18.12.2026 — §27: живая проверка `.py` в Max 2024 (B33) + мост `3dsmax-mcp` в программе
+
+* **B33 — живьём в Max 2024 (A01):** тестовый `b33probe27.py` установлен `install_file`
+  (цель — пользовательская `scripts`, т.к. тест без UAC: в `Program Files\Autodesk\3ds Max 2024\
+  scripts` нужен админ) → `ENU\scripts\b33probe27.py` + `ENU\usermacros\b33probe27_py.mcr`
+  (`macroScript b33probe27_py`, category `AutoDeploy`, `python.ExecuteFile "<абсолютный путь>"`);
+  через мост: `fileIn` .mcr → OK (UTF-8 с кириллицей в tooltip читается),
+  `macros.run "AutoDeploy" "b33probe27_py"` → Python-скрипт исполнился (маркер-файл, вывод
+  «B33 PROBE: python.ExecuteFile works»); путь с кириллицей/пробелами для `python.ExecuteFile`
+  тоже работает (в Listener кириллица — `?`, кодировка Listener); `uninstall_record` снял оба файла.
+* **Мост `3dsmax-mcp` (B01):** новый `deployer\mcp_bridge.py` — свой TCP-клиент (stdlib: socket,
+  json), без Qt и без MCP-сервера: `probe()` (`bridge_status`, 12–36 мс), `call()`,
+  `execute_maxscript()`, `list_max_classes()`, `does_class_exist()`, `list_scene_classes()`,
+  `bridge_commands()`, `BridgeInfo`/`label`, `to_wire`/`from_wire` (ANSI `\u00XX`), `BridgeError`/
+  `BridgeUnavailable`. Протокол: `127.0.0.1:8765`, построчный JSON `{"id","method","params","lang"}`.
+* **Проверка работоспособности:** `health_check.CheckContext` — `bridge`/`bridge_cache`/
+  `bridge_available`/`bridge_label`; `build_context(..., bridge=None)` спрашивает мост
+  (`bridge=False` — не спрашивать); `bridge_check()` — плагин/пакет: классы Max по ключам имени
+  (`vray2024.dlt` → «VRayMtl»), совпадение только по началу слова, общие слова (`scene`,
+  `material`…) отброшены; не нашли/мост недоступен — прежняя логика лога; в статусе и отчёте —
+  «мост 3dsmax-mcp: доступен (3ds Max 2024 ENU, объектов: N)» / «недоступен».
+* **Анализ сцены:** `scene_analysis.build_open_scene_probe()` (без `loadMaxFile`),
+  `probe_open_scene_via_bridge()`, `analyze_open_scene_via_bridge()`, `analyze_scene(..., bridge=)`
+  — если мост отвечает и **эта же сцена** открыта в Max, разбор идёт через мост (источник «мост
+  3dsmax-mcp (сцена открыта в 3ds Max)»), иначе — прежний `3dsmaxbatch.exe` (fallback).
+* **`main.pyw`:** строка статуса вкладки «Проверка работоспособности» дополнена мостом;
+  в ожидании анализа сцены — подсказка про мост. 6 вкладок, кнопки, журнал, скан/удаление — без
+  изменений; `APP_VERSION` 1.0 не менялась.
+* **Файлы:** `deployer\mcp_bridge.py` (новый, 322 стр.), `deployer\health_check.py`,
+  `deployer\scene_analysis.py`, `deployer\__init__.py` (описание), `main.pyw` (3 штриха).
+* **Проверено:** `test\_check27.py` — **82/82** (FakeBridge: протокол, ошибки, недоступность;
+  health_check с мостом и без; scene_analysis через мост и fallback; `.py/.ms` install/uninstall;
+  живой мост: probe/execute_maxscript/bridge_commands/list_max_classes; UI offscreen: 6 вкладок,
+  «загружен» через мост, «нужна визуальная проверка», анализ сцены, журнал). Живьём: B33
+  (`test\_b33_live.py`), кириллица в пути (`test\_b33_cyr.py`), реальные 17 пакетов с мостом —
+  CivilView распознан по классу. Временные файлы и тестовые скрипты удалены.
+
 ## 17.12.2026 — §26: скриншоты без палева, пересборка `.exe`, релиз `v1.0`, шаблон-рыба лаунчера
 
 * **Скриншоты (§26 A):** `screenshots\` — 9 новых PNG: `01_main_window` (Установка), `02_installed`,

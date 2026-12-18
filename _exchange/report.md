@@ -1,96 +1,110 @@
-# Отчёт §26 — скриншоты без палева, пересборка `.exe`, релиз `v1.0`, шаблон-рыба лаунчера
+# Отчёт §27 — живая проверка `.py` в Max 2024 (B33) + мост `3dsmax-mcp` в программе
 
-> **Scope Warning:** > 5 файлов: `screenshots\*.png` (9), `README.md`, `OUT\*.exe` (вне git),
-> память (`backlog.md`, `changelog.md`, `changelog_arch.md`, `project-map.md`,
-> `project-map_arch.md`, `requirements-audit.md`), `_exchange\report.md`; вне проекта —
-> `стартовый пакет на изучение\стартовый лаунчер\*` (4 файла, в `.gitignore`).
-> Код программы/лаунчера не менялся, `APP_VERSION` 1.0 не менялась, лицензия не трогалась.
+> **Scope Warning:** > 5 файлов: `deployer\mcp_bridge.py` (новый), `deployer\health_check.py`,
+> `deployer\scene_analysis.py`, `deployer\__init__.py`, `main.pyw`, память (`backlog.md`,
+> `backlog_arch.md`, `changelog.md`, `project-map.md`, `project-map_arch.md`,
+> `requirements-audit.md`), `_exchange\report.md`; `test\` (вне git, удалено).
+> `APP_VERSION` 1.0 не менялась, релиз не трогался, Max не закрывался.
 
 ## 0. Pre-flight
 
-Трассировка (до правок): `screenshots\` — 7 PNG §23; `tools\tools\screenshot_window.py`
-(`capture_window`, `find_window`, `save_png`); `main.pyw:248` `_INSTANCE_LOCK`, `:257`
-`run_as_admin()`, `:261–269` `DATA_DIR`/`REGISTRY_FILE` (из `3DSM_DATA_DIR`), `:351–391`
-`MaxDetector.get_versions`, `:1329–1360` `refresh_installed_table` (`scan_installed`),
-`:1400–1441` `refresh_environment_table` (`environment_scan.scan_environment`), `:1533–1567`
-`refresh_health_table` (`health_check.collect_items`), `:1642–1684` `refresh_system_estimate`
-(`system_estimate.collect_system`), `:736–770` `InfoDialog` (2 вкладки), `:810–832`
-`MainWindow.__init__`; `launcher.pyw` (tkinter); `build_exe.py` (`EXTRA_DATA_FILES`,
-`ICON_DIR`); GitHub: `gh 2.105.0`, `v1.0` (2 ассета, не draft), ветка `master`.
+Трассировка (до правок): `deployer\installers.py:296–343` `_py_macro_name`/`_write_py_macro_wrapper`,
+`:411–520` `PyInstallerFile`, `:933` `install_file`, `:56–83` `Target.from_dict`;
+`deployer\health_check.py:163–189` `CheckContext`, `:300–321` `build_context`, `:426–452`
+`check_item`, `:485–503` `format_report`; `deployer\scene_analysis.py:182–225` `SceneAnalysisResult`,
+`:274–338` `build_probe_script`, `:349–382` `parse_probe_output`, `:609–650` `match_missing`,
+`:735–844` `analyze_scene`; `main.pyw:784–806` `SceneAnalysisWorker`, `:1485–1517`
+`start_scene_analysis`/`on_scene_analysis_finished`, `:1533–1619` проверка работоспособности.
+Мост: `maxmcp\bridge.py` (построчный JSON), `config.py` (`127.0.0.1:8765`), `wire.py` (`\u00XX` =
+ANSI); в Max — `…\ENU\scripts\3dsmax-mcp\mcp_*.ms`. Живьём: `bridge_status` — Max 2024, 26.1 ENU,
+`handlerCount 373`; `execute_maxscript` → `{success,result,output}`; `list_max_classes`
+(`vray` → 10 классов); `getAllPluginFiles` в Max 2024 нет, `macros.list()` печатает в Listener и
+возвращает `OK`.
 
-Выбор: **A.** драйвер `test\_shot26.py` (временный) с подменами + живое окно + `PrintWindow` —
-**выбран** (как §23); offscreen `widget.grab()` — без рамки/заголовка; `screenshot.py` (весь
-экран) — палево. **B.** `py -3 build_exe.py --no-pause`. **C.** коммит `§26` + push +
-`gh release upload v1.0 --clobber` (не выйдет — `v1.0.1`). **D.** шаблон — копия `launcher.pyw`
-с блоком НАСТРОЙКИ и метаданными из `app_meta.py` (полная логика сохранена, проверено на
-пустом примере).
+Варианты: **клиент моста** — A) свой TCP-клиент `deployer\mcp_bridge.py` (stdlib) — **выбран**;
+B) MCP-сервер `python -m maxmcp` как stdio-прокси (лишний процесс/зависимость); C) брать
+`maxmcp.bridge.MaxBridge` (внешний пакет, в `.exe` не попадёт). **Health check** — A) через мост
+`bridge_status` + `list_max_classes` (плагин: класс найден → «загружен»), иначе прежний лог —
+**выбран**. **Анализ сцены** — A) через мост разбираем **уже открытую** сцену (тот же файл), иначе
+`3dsmaxbatch` (fallback) — **выбран**; B) грузить сцену в чужой Max — нельзя.
 
 ## 1. Что изменено
 
-* `screenshots\` — 9 новых PNG: `01_main_window` (Установка), `02_installed`, `03_environment`,
-  `04_scene` (Анализ сцены), `05_health` (Проверка работоспособности), `06_estimate`
-  (Оценка системы, 3ds Max 2024), `07_about`, `08_help` (окно с двумя вкладками),
-  `09_launcher`; старые `04_estimate/05_about/06_help/07_launcher` удалены.
-* `README.md:31–37` — раздел «Скриншоты» (9 файлов, вымышленные данные).
-* `OUT\3Ds_Max_Script_Manager.exe` — 48 596 052 Б, `OUT\3DSM_Launcher.exe` — 13 032 888 Б,
-  `OUT\build.log` (вне git); `build\`, `__pycache__` удалены.
-* `стартовый пакет на изучение\стартовый лаунчер\` (вне git): `launcher_template.pyw`
-  (1285 строк), `README.md`, `app_meta_example.py`, `requirements_example.txt`.
-* Память: `backlog.md` (§26), `changelog.md` (§26, §24/§23 → `changelog_arch.md`),
-  `project-map.md` (§1/§2/§3/§4/§10; дерево §3 → `project-map_arch.md`),
-  `requirements-audit.md` §5.26.
+* `deployer\mcp_bridge.py` (новый, 322 стр.) — клиент моста `3dsmax-mcp`: `probe`/`call`/
+  `execute_maxscript`/`maxscript_output`/`list_max_classes`/`does_class_exist`/`list_scene_classes`/
+  `bridge_commands`, `BridgeInfo`/`label`/`scene_file`, `to_wire`/`from_wire`, `BridgeError`/
+  `BridgeUnavailable`; stdlib, без Qt.
+* `deployer\health_check.py`: `CheckContext.bridge`/`bridge_cache`/`bridge_available`/`bridge_label`;
+  `build_context(..., bridge=None)` (`bridge=False` — не спрашивать); `class_keywords` +
+  `_bridge_classes` + `bridge_check` (плагины/пакеты по классам Max, `bridge_check` в `check_item`);
+  строка моста в `format_report`.
+* `deployer\scene_analysis.py`: `BRIDGE_SOURCE`, `build_open_scene_probe`, `_norm_scene_path`,
+  `_bridge_kwargs`, `probe_open_scene_via_bridge`, `analyze_open_scene_via_bridge`;
+  `analyze_scene(..., bridge=None)` — мост первым, `3dsmaxbatch` — fallback.
+* `deployer\__init__.py` — описание `mcp_bridge`; `main.pyw` — `bridge_label` в строке статуса
+  проверки, подсказка про мост в ожидании анализа сцены.
+* Память: `backlog.md` (B33 закрыта → `backlog_arch.md`; B34 — идея; §27), `changelog.md` (§27),
+  `project-map.md` (14 модулей, `mcp_bridge.py`, §27; §4/§10 → `project-map_arch.md`),
+  `requirements-audit.md` §5.27.
 
 ## 2. Почему так
 
-* **Скриншоты.** Окно искали по **PID** своего процесса: заголовок «3ds Max Script Manager»
-  носит и окно IDE (имя папки проекта) — первый прогон снял IDE, кадры отбракованы и
-  пересняты. Данные — вымышленные (`C:\TestMax\...`, 3ds Max 2024/2022, `DemoScript.ms`,
-  `DemoMacro.mcr`, `DemoPlugin.dlu`, `SampleBundle`, Demo-железо), реестр — фейковый
-  `registry.json` в temp, лаунчер — из копии в `C:\TestMax\Launcher`
-  (`LOCALAPPDATA` → `C:\TestMax\AppData\Local`); `C:\TestMax` после съёмки удалён.
-* **Шаблон лаунчера.** Взят рабочий `launcher.pyw` (логика проверена в §18–§24), из него
-  вычищено всё 3DSM: блок НАСТРОЙКИ (главный файл, имя `.exe`, `requirements.txt`, иконка-
-  кандидаты, `MIN_PYTHON`, лог, суффикс заголовка), метаданные из `app_meta.py` с fallback
-  (`APP_EXE_NAME`/`APP_DATA_DIR`/`APP_DESCRIPTION` необязательны), `DATA_DIR_ENV` =
-  `<APP_NAME>_DATA_DIR`, иконка — из списка кандидатов.
-* **Лимиты памяти:** `changelog.md` перерос 12 КБ → §24/§23 дословно в `changelog_arch.md`;
-  `project-map.md` — §3 в `project-map_arch.md`, живые разделы сжаты (итог ≤ 12 КБ).
+* **B33 живьём.** Тестовый `b33probe27.py` установлен `install_file` → `ENU\scripts\b33probe27.py`
+  и `ENU\usermacros\b33probe27_py.mcr`; без UAC в `Program Files\Autodesk\3ds Max 2024\scripts` —
+  `PermissionError`, поэтому цель — пользовательская `scripts` (`target.scripts_user`). Через мост:
+  `fileIn` .mcr → OK (UTF-8 с кириллицей читается), `macros.run "AutoDeploy" "b33probe27_py"` →
+  Python-скрипт записал маркер («python.ExecuteFile OK») — **`python.ExecuteFile` в Max 2024
+  работает, правок в `PyInstallerFile` не потребовалось**. Путь с кириллицей/пробелами — работает
+  (в Listener кириллица `?` — кодировка Listener).
+* **Почему свой клиент.** MCP-сервер — stdio-прослойка для Cline; мост в Max — обычный TCP-сервер,
+  запрос `{"id","method","params","lang"}` строкой JSON, ответ `{"id","ok","result"}`; ходим прямо
+  в него: без внешних пакетов и дочерних процессов.
+* **Почему классы, а не «плагины».** MAXScript 2024 не отдаёт список файлов плагинов
+  (`getAllPluginFiles` нет), а `macros.list()` только печатает; зато `list_max_classes` даёт классы,
+  которые видит Max. Совпадение — только по началу класса (`vray2024.dlt` → `VRayMtl`), общие слова
+  (`scene`, `material`, …) отброшены: «Scene Converter» ≠ «загружен» из-за класса `Scene`
+  (проверено на живом Max: CivilView распознан, Scene Converter — нет).
+* **Почему не грузим сцену в Max.** «Анализ сцены» разбирает сцену через мост, только если она уже
+  открыта (сравнение путей) — чужую сессию не ломаем; иначе прежний `3dsmaxbatch`.
+* **Лимиты:** `project-map.md` перерос 12 КБ → строки §4 и пункты §10 дословно в
+  `project-map_arch.md`; `backlog.md` 7,8 КБ, `changelog.md` 10,5 КБ.
 
 ## 3. Как проверено
 
-* Скриншоты: 9 PNG сняты `PrintWindow` (не одноцветные), **каждый просмотрен** — реальных
-  путей, `C:\Users`, `D:\Vibe Coding`, имён пользователя в кадрах нет.
-* Сборка: `build_exe.py --no-pause` → rc 0; `OUT\build.log` — `system_requirements.json`
-  (`--add-data`), `GitHub\icon\icon.ico`; `3DSM_Launcher.exe --check` — rc 0 (Python 3.15.2,
-  PySide6 6.12.1, psutil 7.2.2), `--version` — rc 0 («3ds Max Script Manager 1.0 (3DSM)»).
-* Релиз: `gh release upload v1.0 … --clobber` (вывод не появился — команда «молчала»);
-  `gh release view v1.0 --json` — 2 ассета, не draft, размеры 13 032 888 / 48 596 052 Б и
-  `updatedAt` 12:40Z (новые); SHA-256 локальных `.exe` совпали с digest ассетов
-  (`266335f8…`, `f9e3783d…`) → `v1.0` перезалит, `v1.0.1` не понадобился.
-  `git push`; `.exe` в git не попали (`OUT/` в `.gitignore`), `git status` чистый.
-* Шаблон: AST OK (1285 строк); на пустом примере во `%TEMP%` — `--version` («My Application
-  1.0 (MyApp)»), `--help`, `--check` (rc 0), `LAUNCHER_TITLE`/`APP_EXE_NAME`/`log_path` из
-  `app_meta.py`; временная папка удалена. Регресс проекта: `main.pyw`/`launcher.pyw` не
-  менялись, `git diff` по версии пуст.
-* Уборка: `test\_shot26.py`, `test\sdm26_*`, `%TEMP%\lt26_*`, черновые `_*.txt`, `C:\TestMax`
-  удалены; `__pycache__`/`build\` удалены.
+* `test\_check27.py` (удалён) — **82/82**: `FakeBridge` (мини-сервер на свободном порту, тот же
+  JSON-протокол) — протокол/ошибки/мёртвый порт; `health_check` — плагин через мост «загружен»
+  (класс `VRayMtl`), без моста — лог, скрипт — «визуальная», «Scene»/«ChaosScatterObject» — не
+  совпадение; `scene_analysis` — через мост (`nodes 7`, 1 плагин, источник «мост»), другая
+  сцена/bridge=False/нет моста → fallback (`no_batch`); `.py/.ms` install+uninstall; живой мост
+  (probe, `2+2=4`, 373 команды, `list_max_classes`); UI offscreen — 6 вкладок, статус с мостом,
+  «загружен»/«визуальная», анализ сцены, журнал.
+* Живьём: `test\_b33_live.py` + `test\_b33_cyr.py` (удалены) — см. §2; реальные 17 пакетов с
+  живым мостом — 1.05 с, CivilView распознан.
+* Уборка: тестовые `test\_*.py`, `test\sdm27_*`, `%TEMP%\*27*` удалены; `test\` — как был; `old\`
+  не трогался; `__pycache__` не создавался (`-B`).
 
 ## 4. Ручная проверка
 
-1. Открыть `screenshots\01_main_window.png` … `09_launcher.png` — нужные окна, данные вымышленные.
-2. `OUT\3DSM_Launcher.exe --check` / `--version` — код 0; `3DSM_Launcher.exe` — окно лаунчера.
-3. GitHub → Releases → `v1.0`: ассеты `3Ds_Max_Script_Manager.exe`, `3DSM_Launcher.exe` обновлены.
-4. `стартовый пакет на изучение\стартовый лаунчер\README.md` — как подключить шаблон.
+1. `py -3 main.pyw` → вкладка «Проверка работоспособности»: отметить пакет/плагин → «Проверить» →
+   в статусе «мост 3dsmax-mcp: доступен (3ds Max 2024 ENU, объектов: N)», у плагина — «загружен:
+   плагин виден в 3ds Max: класс «…» (мост 3dsmax-mcp)». Закрыть Max → «мост недоступен», статусы
+   как раньше (лог / «файлы на месте»).
+2. «Анализ сцены»: открыть сцену в Max → выбрать тот же `.max` → результат сразу, в журнале
+   «Источник: мост 3dsmax-mcp (сцена открыта в 3ds Max)»; выбрать другую сцену → `3dsmaxbatch`.
+3. B33 на повторе: установить `.py` (с правами администратора) → `usermacros\<имя>_py.mcr`;
+   перезапустить Max → Customize → категория `AutoDeploy` → макрос `<имя>_py` запускает скрипт.
 
 ## 5. Не делалось / осталось
 
-* Живая проверка `.py` в 3ds Max 2022/2024 — по-прежнему не делалась (нет лицензии) → B33.
-* `APP_VERSION` 1.0 не менялась; рекомендаций по версии нет.
+* Список макросов/скриптов через мост не проверяется (`macros.list()` — только печать) → B34.
+* B33 проверена в Max 2024; Max 2014 (нет Python-хоста — сообщение из `catch`) и 2022 живьём не
+  прогонялись.
+* `APP_VERSION` 1.0 не менялась; рекомендаций нет. `.exe` не пересобирались (не просили).
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: screenshots/01_main_window.png, 02_installed.png, 03_environment.png, 04_scene.png, 05_health.png, 06_estimate.png, 07_about.png, 08_help.png, 09_launcher.png (04_estimate/05_about/06_help/07_launcher удалены), README.md, memory-bank/backlog.md, changelog.md, changelog_arch.md, project-map.md, project-map_arch.md, requirements-audit.md, _exchange/report.md (вне git: OUT/3Ds_Max_Script_Manager.exe, OUT/3DSM_Launcher.exe, OUT/build.log, стартовый пакет на изучение/стартовый лаунчер/*)
-VALIDATION: 9 скриншотов сняты PrintWindow и просмотрены (палева нет); build_exe.py rc 0 (48 596 052 / 13 032 888 Б, build.log с JSON и иконкой); 3DSM_Launcher.exe --check/--version rc 0; gh release upload v1.0 --clobber + gh release view --json (2 ассета, не draft, sha256 совпал); git push, git status чистый; шаблон — AST 1285 строк, --version/--help/--check на пустом примере rc 0; временные файлы и test/_shot26.py удалены
-NEXT_ACTION: Проверить релиз v1.0 на GitHub (ассеты обновлены) и при желании — .py в живом 3ds Max (B33).
+CHANGED_FILES: deployer/mcp_bridge.py (новый), deployer/health_check.py, deployer/scene_analysis.py, deployer/__init__.py, main.pyw, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
+VALIDATION: test/_check27.py — 82/82 (FakeBridge, health_check/сцена с мостом и fallback, installers, живой мост, UI offscreen); B33 живьём в Max 2024 через мост: .py → scripts + usermacros/b33probe27_py.mcr, fileIn + macros.run "AutoDeploy" → python.ExecuteFile выполнил скрипт, путь с кириллицей работает; temp/test-файлы удалены
+NEXT_ACTION: Проверить вкладки «Проверка работоспособности» и «Анализ сцены» при запущенном Max (мост доступен) и при закрытом (fallback).
 ---END---
 

@@ -422,6 +422,17 @@ GUI-деплойер скриптов для 3ds Max (Python + PySide6): нах�
    вкладками; `launcher.pyw` — About/Help в шапке справа, «Запустить 3ds Max Script Manager»
    disabled без Python/пакетов; `tools\tools\*.py --help` — код 0.
 
+## §27: перенесено из `project-map.md` §10 (лимит 12 КБ, дословно) — пункты 13–14
+
+13. §25: `test\_check25.py` (удалён после проверки) — **81/81**: `.dlo/.dlr/.dle/.dla/.gup` →
+   `plugins`/`ApplicationPlugins`, `.py` → `scripts` + `usermacros\<имя>_py.mcr`
+   (`python.ExecuteFile`), реестр/`uninstall`/`verify_install`. Живьём в 3ds Max `.py` не
+   проверялось (нет лицензии) — долг B33; подробности — `project-map_arch.md`.
+14. §26: скриншоты 9 PNG (`screenshots\`, все просмотрены — палева нет); `py -3 build_exe.py
+   --no-pause` → `OUT\*.exe` (48 596 052 / 13 032 888 Б), `3DSM_Launcher.exe --check/--version`
+   — rc 0; `gh release view v1.0` — 2 ассета, не draft; шаблон лаунчера — AST + `--help`/
+   `--version`/`--check` на пустом примере (rc 0).
+
 ## §26: перенесено из `project-map.md` §3 (дословно)
 
 ## 3. Структура папок
@@ -434,3 +445,10 @@ old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — 
 скриншотов, скрипты в tools\tools\ — §23/§24), memory-bank\, _exchange\, .clinerules\, templates\, стартовый пакет на изучение\;
 дерево до §10 — project-map_arch.md §3; old\ и test\ — только чтение; GitHub\ (иконка) — не наполнять.
 ```
+
+## §27: перенесено из `project-map.md` §4 (лимит 12 КБ, дословно) — строки `build_exe.py`, `build.bat`, `launcher.pyw`
+
+| `build_exe.py` (§16) | сборщик (адаптация кита `_exe\`): `main.pyw` → `OUT\3Ds_Max_Script_Manager.exe` (`--windowed`, hidden-import `PySide6`/`psutil`, `--add-data system_requirements.json;.`, иконка только `GitHub\icon\icon.ico` — §20, `icon_path`/`find_icon`), `launcher.pyw` → `OUT\3DSM_Launcher.exe` (нет файла — «launcher.pyw не найден, пропуск»); `--dry-run`, `--only`, `--onedir`, `--clean-all`, лог `OUT\build.log`, повтор `0xC0000142`, pip не вызывает | Cline (по задаче) |
+| `build.bat` (§16) | двойной клик → `py -3 build_exe.py` (аргументы пробрасываются; ASCII-only) | Cline (по задаче) |
+| `launcher.pyw` (§18) | лаунчер tkinter (только stdlib): Python >= 3.15, пакеты из `requirements.txt` («Проверить снова» / «Установить недостающее» / «Запустить»), «О программе»/«Справка» (F1), CLI `--check/--install/--version/--help`, лог `logs\launcher.log`; §19 — пакеты опрашиваются в найденном Python (`collect_for_python`); §24 — About/Help в шапке справа, заголовок без версии, «Запустить …» (`run_hint`) disabled без Python/пакетов; подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+

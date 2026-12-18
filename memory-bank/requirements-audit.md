@@ -1039,3 +1039,60 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
 
 
 
+
+### §5.27 — §27: живая проверка `.py` в 3ds Max (B33) + мост `3dsmax-mcp` в программе (B01)
+
+* **Требования не менялись:** `requirements.txt` (`PySide6>=6.6`, `psutil>=5.9`) — как в §26;
+  `mcp_bridge.py` — только stdlib (`socket`, `json`, `platform`, `time`, `dataclasses`),
+  новых зависимостей нет. `APP_VERSION` = 1.0 не менялась, лицензия — `No license`.
+* **Мост: что выяснено (18.12.2026, Max 2024 / 26.1 ENU).** Внутри Max — обычный TCP-сервер
+  `127.0.0.1:8765` (в `maxmcp/config.py`: `port_scan 10`, `timeout_s 120`), протокол —
+  построчный JSON: запрос `{"id","method","params","lang"}` + `\n`, ответ `{"id","ok","result"}`
+  или `{"id","ok":false,"error":{"kind","message"}}`; строки на проводе ASCII, не-ASCII — как
+  `\u00XX` (байты ANSI) → `from_wire` (mbcs). `bridge_status` отвечает за 12–36 мс
+  (`handlerCount 373`, `maxVersion.year 2024`, `languageCode ENU`). `execute_maxscript` →
+  `{success,result,resultText,output,message}`; `list_max_classes(keyword,limit)` → классы
+  Max (`tyflow` → `tyFlow`, `vray` → 10, `scene` → `VRayScene`, `Scene`, `Scene_State`);
+  `does_class_exist`, `list_scene_classes`, `bridge_capabilities` (373 команды).
+  **Ограничения MAXScript 2024:** `getAllPluginFiles` нет; `macros.list()` печатает список в
+  Listener и возвращает `OK` (программного списка макросов нет) → макросы/скрипты через мост
+  не проверить (долг B34); `execute_maxscript` отдаёт только хвост большого вывода.
+* **Выбор (A):** свой клиент `deployer\mcp_bridge.py` (stdlib, без Qt) вместо MCP-сервера
+  `python -m maxmcp` (лишний процесс, stdio JSON-RPC) и вместо `maxmcp.bridge.MaxBridge`
+  (внешний пакет вне проекта, в `.exe` не попадёт).
+* **`health_check` (§27 B01).** `CheckContext.bridge` (`BridgeInfo`), `bridge_cache`,
+  `bridge_available`, `bridge_label` («мост 3dsmax-mcp: доступен (3ds Max 2024 ENU, объектов: N)»
+  / «недоступен (…)»); `build_context(..., bridge=None)` спрашивает мост (`bridge=False` — не
+  спрашивать); `class_keywords()` / `_bridge_classes()` / `bridge_check()`: плагин/пакет →
+  классы Max по ключам имени, совпадение только по **началу** класса (`vray2024.dlt` →
+  `VRayMtl`), общие слова (`scene`, `material`, `mesh`, …) отброшены (иначе `Scene Converter`
+  «загружен» из-за класса `Scene`); не нашли/мост недоступен → прежняя логика лога; при
+  доступном мосте и отсутствии имени в логе — «не видно» с пометкой про мост. `format_report` —
+  строка моста; статусы/сводка/фильтры/сортировка не менялись.
+* **`scene_analysis` (§27 B01).** `build_open_scene_probe()` — MAXScript-зонд открытой сцены
+  (тот же формат `SDM_*`, **без `loadMaxFile`**), `probe_open_scene_via_bridge()`,
+  `analyze_open_scene_via_bridge()`, `analyze_scene(..., bridge=None)`: если мост отвечает и в Max
+  открыта **эта же** сцена (сравнение нормализованных путей) — результат из Max (источник «мост
+  3dsmax-mcp (сцена открыта в 3ds Max)»), иначе — прежний `3dsmaxbatch.exe` (fallback:
+  `bridge=False`, нет моста, другая сцена, мост не ответил).
+* **`main.pyw`:** строка статуса вкладки «Проверка работоспособности» + `bridge_label`; в
+  ожидании анализа сцены — подсказка про мост. 6 вкладок, кнопки, журнал, скан/удаление — без
+  изменений. `deployer\__init__.py` — описание `mcp_bridge`.
+* **B33 — живьём в Max 2024 (A01).** Тестовый `b33probe27.py` (в `test\`, удалён) →
+  `install_file` с целью «пользовательская `scripts`» (`%LOCALAPPDATA%\Autodesk\3dsMax\2024 -
+  64bit\ENU\scripts`; в `Program Files\Autodesk\3ds Max 2024\scripts` без UAC — `PermissionError`;
+  в программе с правами администратора путь тот же `target.scripts`): получились
+  `scripts\b33probe27.py` и `usermacros\b33probe27_py.mcr` (`macroScript b33probe27_py`,
+  category `AutoDeploy`, `python.ExecuteFile "<абсолютный путь>"`). Через мост: `fileIn` .mcr →
+  `FILEIN_OK` (UTF-8 с кириллицей в tooltip читается), `macros.run "AutoDeploy" "b33probe27_py"`
+  → `RUN_OK`, Python записал маркер `b33_probe27_marker.txt` («python.ExecuteFile OK») и напечатал
+  «B33 PROBE: python.ExecuteFile works». Отдельно: `python.ExecuteFile` по пути с кириллицей и
+  пробелами (`%TEMP%\B33 Проверка 27\проверка кириллицы 27.py`) — выполнился, маркер UTF-8;
+  в Listener кириллица печатается `?` (кодировка Listener, на запуск не влияет).
+  `uninstall_record` снял оба файла. **Вывод: `python.ExecuteFile` в Max 2024 работает, макрос
+  находится и запускается; правок в `PyInstallerFile` не потребовалось.**
+* **Проверено:** `test\_check27.py` — **82/82** (FakeBridge/мёртвый порт, протокол и ошибки,
+  `health_check` с мостом и без, `scene_analysis` через мост и fallback, `.py/.ms`
+  install/uninstall, живой мост, UI offscreen: 6 вкладок, «загружен» через мост, анализ сцены,
+  журнал); реальные 17 пакетов с живым мостом — CivilView распознан («CivilView_Pipe»),
+  «Scene Converter» — нет. Временные файлы и тестовые скрипты удалены.

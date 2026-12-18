@@ -128,3 +128,17 @@ txt/json) — строка дословно в `backlog_arch.md`; B28 не тр�
 варианты — `requirements-audit.md` §5.25. Проверено `test\_check25.py` — 81/81; B28
 подтверждена (код §23 не менялся); заведён B33 (живая проверка в Max).
 
+## §27 (18.12.2026) — закрытые строки `backlog.md` дословно
+
+| B33 | Живая проверка `.py` в 3ds Max 2022/2024: макрос `usermacros\<имя>_py.mcr` → `python.ExecuteFile`; UTF-8 в `.mcr`; `.ms`-обёртка `getDir #scripts` (нет лицензии — §25) | долг | средний | очередь | в Max установлен `.py`, макрос виден в Customize и запускает скрипт | §27: проверено живьём в Max 2024 через мост `3dsmax-mcp`: `.py` → `scripts`, `<имя>_py.mcr` → `usermacros`, `fileIn` .mcr OK (UTF-8 с кириллицей), `macros.run "AutoDeploy" "<имя>_py"` → `python.ExecuteFile` выполнил скрипт (маркер от Python), путь с кириллицей тоже работает | 18.12.2026 |
+
+§27: B33 закрыта — живая проверка `.py` в Max 2024 (мост 3dsmax-mcp, порт 8765):
+установка `install_file` → пользовательская `scripts` (без UAC `Program Files` недоступна)
++ `usermacros\b33probe27_py.mcr`; `fileIn` макроса — без ошибок (UTF-8 с кириллицей в
+tooltip читается), `macros.run "AutoDeploy" "b33probe27_py"` → Python-скрипт записал файл
+(«python.ExecuteFile OK»); `python.ExecuteFile` по пути с кириллицей/пробелами — работает
+(в Listener кириллица печатается `?` — кодировка Listener, на запуск не влияет); `uninstall`
+снял оба файла. Заодно §27 (B01): `deployer\mcp_bridge.py` — свой TCP-клиент моста,
+`health_check` спрашивает Max (классы) и падает на лог, `scene_analysis` разбирает
+открытую сцену через мост (`3dsmaxbatch` — fallback). Проверено `test\_check27.py` — 82/82.
+

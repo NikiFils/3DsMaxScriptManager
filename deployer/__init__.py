@@ -15,6 +15,7 @@
     health_check      — проверка работоспособности в запущенном Max
     log_manager       — дописывание и ротация логов
     max_detect        — детект установленных версий 3ds Max
+    mcp_bridge        — §27: клиент моста 3dsmax-mcp (запущенный Max: статус, MAXScript, классы)
     max_versions      — матрица версий (внутренний номер ↔ год ↔ битность)
     maxdrop           — подготовка папки для перетаскивания в Max
     scene_analysis    — анализ сцены .max (3dsmaxbatch.exe + MAXScript-зонд)

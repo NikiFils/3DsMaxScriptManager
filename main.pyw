@@ -194,7 +194,7 @@ from deployer import environment_scan
 # Анализ сцены .max (B18, §12): 3dsmaxbatch.exe + MAXScript-зонд — `deployer\scene_analysis.py`
 from deployer import scene_analysis
 
-# Проверка работоспособности в запущенном Max (§12): процесс, лог, файлы — `deployer\health_check.py`
+# Проверка работоспособности в запущенном Max (§12; §27 — ещё и мост 3dsmax-mcp): процесс, лог, файлы — `deployer\health_check.py`
 from deployer import health_check
 
 # Оценка системы под версию 3ds Max и под сцену .max (§13, B20): железо + справочник — `deployer\system_estimate.py`
@@ -1495,7 +1495,8 @@ class MainWindow(QMainWindow):
         version = str(data.get("version", "")) if data else ""
         self.btn_scene_analyze.setEnabled(False)
         self.scene_summary.setText(
-            "⏳ Анализ сцены… (3dsmaxbatch может работать до нескольких минут)")
+            "⏳ Анализ сцены… (если сцена открыта в 3ds Max — ответ через мост 3dsmax-mcp "
+            "придёт сразу; иначе 3dsmaxbatch может работать до нескольких минут)")
         self.scene_table.setRowCount(0)
         self._scene_result = None
         self._scene_worker = SceneAnalysisWorker(scene_path, max_version=version,
@@ -1610,7 +1611,7 @@ class MainWindow(QMainWindow):
                 continue
             self.health_table.setItem(row, 6, QTableWidgetItem(result.status_label))
             self.health_table.setItem(row, 7, QTableWidgetItem(result.message))
-        status = f"{context.processes_label} · {context.log_label}"
+        status = f"{context.processes_label} · {context.log_label} · {context.bridge_label}"
         if context.note:
             status += f" · {context.note}"
         self.health_status.setText(status)

@@ -28,15 +28,23 @@
 §20 A04: у компонента есть `origin_label` («своё / чужое») и `path_label` («где искал»),
 а список для проверки можно фильтровать и сортировать (`filter_items`, `sort_items`;
 `collect_items` принимает варианты сканирования `origin`, `kind`, `query`, `max_version`).
+
+§27 (B01): если запущенный Max отвечает через мост `3dsmax-mcp` (`mcp_bridge`), проверка
+идёт **через мост**, а не только по логу: `build_context(bridge=…)` кладёт в контекст
+`BridgeInfo`, а `check_item` для плагинов спрашивает у Max список его классов
+(`list_max_classes` — плагин регистрирует классы; класс найден → «загружен»). Моста нет —
+прежнее поведение (лог / «файлы на месте») и пометка «мост 3dsmax-mcp: недоступен».
 """
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import inventory
+from . import mcp_bridge
 from . import registry_store
 from .installers import Target
 
@@ -86,6 +94,43 @@ VISUAL_HINTS: Dict[str, str] = {
 # Слова-маркеры ошибок в строке лога
 ERROR_MARKERS: Tuple[str, ...] = ("error", "failed", "cannot", "can't", "unable",
                                   "not found", "ошибка", "не найден")
+
+# --- Мост 3dsmax-mcp (§27 B01) -----------------------------------------------------------
+# Виды компонентов, которые регистрируют в Max классы/объекты: плагин и пакет.
+# Скрипты из `scripts` и макросы Max классы не регистрируют — для них мост даёт только
+# «Max отвечает» (список классов их не подтверждает).
+BRIDGE_KINDS: Tuple[str, ...] = ("plugin", "plugins", "package")
+# Слова, которые ничего не говорят о классе плагина: расширения и общие слова
+# (у Max есть классы `Scene`, `Box`, `Material`… — совпадение по такому слову ничего
+# не доказывает: `Scene Converter` ≠ «загружен» из-за класса `Scene`).
+_NOT_CLASS_WORDS = frozenset({
+    "dll", "dlt", "dlu", "dlm", "flt", "dlo", "dlr", "dle", "dla", "gup", "mse", "mcr",
+    "max", "3ds", "3dsmax", "plugin", "plugins", "autodesk", "bundle", "pack", "x64",
+    "x32", "win", "win64", "stdplugs", "applicationplugins",
+    "scene", "object", "objects", "node", "nodes", "mesh", "material", "materials",
+    "texture", "textures", "light", "lights", "camera", "cameras", "shape", "helper",
+    "modifier", "modifiers", "render", "renderer", "manager", "converter", "script",
+    "scripts", "tool", "tools", "utility", "utilities", "control", "system", "data",
+    "file", "files", "view", "image", "images", "bitmap", "config", "settings", "panel",
+    "window", "dialog", "browser", "editor", "viewer", "export", "import", "loader",
+    "setup", "install", "installer", "demo", "sample", "test", "python",
+})
+
+
+def class_keywords(name: Any) -> List[str]:
+    """Ключи для поиска класса плагина в запущенном Max (`vray2024.dlt` → `['vray2024', 'vray']`).
+
+    Имя файла плагина обычно начинается с имени продукта, а классы плагина — тоже
+    (`vray2024.dlt` → `VRayScene`, `VRayMtl`); поэтому ищем класс по началу слова.
+    """
+    stem = Path(str(name or "")).stem.lower()
+    words = [part for part in re.split(r"[^a-z0-9]+", stem) if part]
+    keys: List[str] = []
+    for word in words + ["".join(words)]:
+        for key in (word, word.rstrip("0123456789")):
+            if len(key) >= 3 and key not in _NOT_CLASS_WORDS and key not in keys:
+                keys.append(key)
+    return keys
 
 # Подсказка для вкладки
 HINT_TEXT = ("1) Запустите 3ds Max.  2) Отметьте скрипты (или «Выбрать все»).  "
@@ -162,13 +207,15 @@ class CheckItem:
 
 @dataclass
 class CheckContext:
-    """Что известно о запущенном Max: процессы и лог."""
+    """Что известно о запущенном Max: процессы, лог и мост 3dsmax-mcp (§27)."""
 
     max_running: bool = False
     processes: List[Dict[str, Any]] = field(default_factory=list)
     log_path: Optional[Path] = None
     log_text: str = ""
     note: str = ""
+    bridge: Optional[Any] = None          # §27: mcp_bridge.BridgeInfo (мост 3dsmax-mcp)
+    bridge_cache: Dict[str, Any] = field(default_factory=dict)   # кэш ответов моста
 
     @property
     def processes_label(self) -> str:
@@ -186,6 +233,18 @@ class CheckContext:
         if not self.log_text:
             return f"лог Max пуст: {self.log_path}"
         return f"лог Max: {self.log_path}"
+
+    @property
+    def bridge_available(self) -> bool:
+        """§27: мост 3dsmax-mcp отвечает? (нет моста — False, без исключений)."""
+        return bool(getattr(self.bridge, "available", False))
+
+    @property
+    def bridge_label(self) -> str:
+        """§27: строка про мост — «доступен (…)» или «недоступен (…)»."""
+        if not self.bridge:
+            return f"мост {mcp_bridge.BRIDGE_NAME}: не проверялся"
+        return str(getattr(self.bridge, "label", "") or f"мост {mcp_bridge.BRIDGE_NAME}")
 
 
 @dataclass(frozen=True)
@@ -298,10 +357,12 @@ def latest_max_log(version: str = "", local_appdata: Any = None) -> Optional[Pat
 
 
 def build_context(version: str = "", log_path: Any = None, processes: Any = None,
-                  local_appdata: Any = None) -> CheckContext:
-    """Собрать контекст проверки: запущен ли Max, где его лог и что в нём.
+                  local_appdata: Any = None, bridge: Any = None) -> CheckContext:
+    """Собрать контекст проверки: запущен ли Max, где его лог, отвечает ли мост (§27).
 
-    `processes` и `log_path` — подмена для headless-тестов (без живого Max).
+    `processes`, `log_path` и `bridge` — подмена для headless-тестов (без живого Max).
+    `bridge=None` — спросить мост 3dsmax-mcp (`mcp_bridge.probe()`, короткий таймаут,
+    не бросает); `bridge=False` — мост не проверять.
     """
     context = CheckContext()
     context.processes = list(processes) if processes is not None else max_processes()
@@ -318,6 +379,10 @@ def build_context(version: str = "", log_path: Any = None, processes: Any = None
         context.note = "лог Max не найден — проверяется только наличие файлов"
     elif not context.max_running:
         context.note = "3ds Max не запущен — проверяется только наличие файлов"
+    if bridge is not None:
+        context.bridge = bridge
+    else:
+        context.bridge = mcp_bridge.probe()          # §27: недоступен → available=False
     return context
 
 
@@ -423,8 +488,68 @@ def _log_lookup(item: CheckItem, text: str) -> Tuple[bool, str]:
     return False, ""
 
 
+def _bridge_classes(context: CheckContext, keyword: str) -> Optional[List[str]]:
+    """§27: классы запущенного Max с таким `keyword` (кэш в контексте; ошибка → None)."""
+    bridge = context.bridge
+    if not bridge or not getattr(bridge, "available", False):
+        return None
+    cache = context.bridge_cache
+    key = str(keyword or "").lower()
+    if key in cache:
+        return cache[key]
+    kwargs: Dict[str, Any] = {"limit": 20}
+    host = getattr(bridge, "host", None)
+    port = getattr(bridge, "port", None)
+    if host:
+        kwargs["host"] = host
+    if port:
+        kwargs["port"] = int(port)
+    try:
+        classes: Optional[List[str]] = mcp_bridge.list_max_classes(keyword=key, **kwargs)
+    except Exception:                                   # мост отвалился — прежняя логика
+        classes = None
+    cache[key] = classes
+    return classes
+
+
+def bridge_check(item: CheckItem, context: CheckContext) -> Optional[CheckResult]:
+    """§27: спросить запущенный Max через мост — видит ли он классы плагина.
+
+    Плагин/пакет регистрирует в Max свои классы (`vray2024.dlt` → `VRayScene`…); если класс
+    с ключом имени плагина в списке классов Max есть — компонент загружен. Ничего не нашли
+    или мост недоступен — `None` (дальше решает прежняя проверка по логу).
+    """
+    if not context.bridge_available or item.kind not in BRIDGE_KINDS:
+        return None
+    keywords: List[str] = []
+    for source in (item.name, *(Path(path).name for path in item.paths)):
+        for keyword in class_keywords(source):
+            if keyword not in keywords:
+                keywords.append(keyword)
+    for keyword in keywords:
+        classes = _bridge_classes(context, keyword)
+        if not classes:
+            continue
+        # Мост ищет подстроку (`scatter` → `ChaosScatterObject`) — берём только классы,
+        # которые НАЧИНАЮТСЯ с ключа: иначе чужой плагин со словом в середине имени
+        # сошёл бы за загруженный.
+        prefixed = [name for name in classes if name.lower().startswith(keyword.lower())]
+        if not prefixed:
+            continue
+        sample = prefixed[0]
+        more = f" (+{len(prefixed) - 1})" if len(prefixed) > 1 else ""
+        return CheckResult(item, STATUS_LOADED,
+                           f"плагин виден в 3ds Max: класс «{sample}»{more} "
+                           f"(мост {mcp_bridge.BRIDGE_NAME})")
+    return None
+
+
 def check_item(item: CheckItem, context: CheckContext) -> CheckResult:
-    """Проверить один компонент: файлы на диске → запущен ли Max → лог Max."""
+    """Проверить один компонент: файлы на диске → Max (мост/лог) → статус.
+
+    §27: если мост `3dsmax-mcp` отвечает, плагины проверяются через него (классы Max);
+    остальное — как раньше по логу Max.
+    """
     if not item.paths:
         return CheckResult(item, STATUS_VISUAL,
                            "путь не записан — проверьте в 3ds Max вручную")
@@ -437,6 +562,9 @@ def check_item(item: CheckItem, context: CheckContext) -> CheckResult:
         return CheckResult(item, STATUS_FILES_OK,
                            "3ds Max не запущен — файлы на диске есть; "
                            "запустите Max и проверьте ещё раз")
+    via_bridge = bridge_check(item, context)          # §27: спросить Max через мост
+    if via_bridge is not None:
+        return via_bridge
     if not context.log_text:
         return CheckResult(item, STATUS_VISUAL,
                            "лог Max не найден — проверьте в 3ds Max вручную")
@@ -448,6 +576,10 @@ def check_item(item: CheckItem, context: CheckContext) -> CheckResult:
     hint = VISUAL_HINTS.get(item.kind, "проверьте в 3ds Max вручную")
     if item.kind in VISUAL_KINDS:
         return CheckResult(item, STATUS_VISUAL, hint)
+    if context.bridge_available:
+        return CheckResult(item, STATUS_NOT_VISIBLE,
+                           "Max отвечает по мосту, но имени нет в логе и классов плагина "
+                           "не видно — " + hint)
     return CheckResult(item, STATUS_NOT_VISIBLE,
                        "Max запущен, но имени нет в логе — " + hint)
 
@@ -487,6 +619,7 @@ def format_report(results: Sequence[CheckResult], context: Optional[CheckContext
     lines = ["Проверка работоспособности (3ds Max должен быть запущен) —"]
     if context is not None:
         lines.append(f"  {context.processes_label}; {context.log_label}")
+        lines.append(f"  {context.bridge_label}")       # §27: мост 3dsmax-mcp
         if context.note:
             lines.append(f"  {context.note}")
     lines.append(summary_line(results))

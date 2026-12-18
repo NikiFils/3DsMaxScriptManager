@@ -34,6 +34,7 @@
   `print("Импортировано модулей: …")` — cp1252 stdout → `UnicodeEncodeError` (в `syntax` на ubuntu
   всё зелено). Фикс: `env: PYTHONIOENCODING: utf-8` на уровне workflow + `sys.stdout.reconfigure(
   encoding="utf-8", errors="replace")` в обоих питон-шагах; импорт ядра и раньше проходил (16/16).
+  Прогон после push: **50242446138** (`2d2ab18`) — `success`, оба задания зелёные (B36 закрыта).
 * **Живая проверка B35:** Max 2024 ENU с мостом — `list_macros()`: **1946** макросов (1924 имени),
   `truncated=False`, файл-дамп удалён; прежний путь (`output`) — 221 строка, `truncated=True`.
 * **Проверено:** `test\_check31.py` (удалён) — **35/35** (юнит: код дампа, разбор пути, полный

@@ -63,7 +63,8 @@ C) `execute_python`/`list_max_classes` — не про макросы; **D) да
 (jobs = imports, syntax), оба шага под `PYTHONIOENCODING=cp1252` — rc 0 («Импортировано модулей:
 16 из 16»), без `reconfigure` — `UnicodeEncodeError` (причина подтверждена).
 **CI на GitHub:** было — `failure` (50239261754 e9f67ed, 50239764182 f039b02; `imports` — cp1252);
-после push §31 — RUN_PLACEHOLDER.
+после push §31 — **run 50242446138 (2d2ab18) — `success`**: оба задания зелёные (`Синтаксис (ast)` +
+`Импорт ядра (без Qt)`, шаг «Импорт app_meta и модулей deployer» — success; 18.12.2026 06:44–06:45Z).
 **Сборка:** `py -3 build_exe.py --no-pause` → `OUT\3Ds_Max_Script_Manager.exe` **48 631 622 Б**
 (SHA-256 `89757b49f3987ede528d13b7f59dd2b5facf85eeffa9cd7504508c66486a9b11`),
 `OUT\3DSM_Launcher.exe` **13 186 181 Б** (SHA-256 `8209e35700298b9ef027e394dbb3a8e86e1832a412addffc2c585ef85bfca4f9`);
@@ -91,6 +92,6 @@ rc 0, `--check` rc 0 (Python 3.15.2, PySide6 6.12.1, psutil 7.2.2). `build\`, `_
 ---RETURN---
 STATUS: ok
 CHANGED_FILES: deployer/mcp_bridge.py, .github/workflows/ci.yml, README.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md (OUT/*.exe — не в git)
-VALIDATION: test/_check31.py — 35/35 (B35 юнит + живой мост: 1946 макросов, truncated=False, дамп удалён, старый путь 221 строка; B36: ci.yml, эмуляция шагов под cp1252 — rc 0, без reconfigure — UnicodeEncodeError); CI после push — RUN_PLACEHOLDER; OUT/3Ds_Max_Script_Manager.exe 48 631 622 Б, OUT/3DSM_Launcher.exe 13 186 181 Б; build.log (json+icon), PYZ (app_meta/deployer.mcp_bridge/PySide6), лаунчер --version/--check rc 0; gh release v1.0 — 2 ассета, не draft, SHA-256 = digest; build/ и __pycache__ удалены; git status чистый
+VALIDATION: test/_check31.py — 35/35 (B35 юнит + живой мост: 1946 макросов, truncated=False, дамп удалён, старый путь 221 строка; B36: ci.yml, эмуляция шагов под cp1252 — rc 0, без reconfigure — UnicodeEncodeError); CI после push — run 50242446138 success (оба задания зелёные); OUT/3Ds_Max_Script_Manager.exe 48 631 622 Б, OUT/3DSM_Launcher.exe 13 186 181 Б; build.log (json+icon), PYZ (app_meta/deployer.mcp_bridge/PySide6), лаунчер --version/--check rc 0; gh release v1.0 — 2 ассета, не draft, SHA-256 = digest; build/ и __pycache__ удалены; git status чистый
 NEXT_ACTION: GitHub → Actions → CI: убедиться, что оба задания зелёные (run после push §31).
 ---END---

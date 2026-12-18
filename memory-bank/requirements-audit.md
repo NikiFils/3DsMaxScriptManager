@@ -1272,7 +1272,9 @@ outText 1 32768) + "\n...(truncated)"`. Реальный вывод `macros.list
 utf-8` на уровне workflow + `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` в обоих
 питон-шагах. Эмуляция шага под `PYTHONIOENCODING=cp1252` (test `_check31.py`): с фиксом — rc 0
 («Импортировано модулей: 16 из 16»), без `reconfigure` — `UnicodeEncodeError` (причина
-подтверждена). Прогон после push §31 — см. `_exchange\report.md`.
+подтверждена). Прогон после push §31: **run 50242446138** (коммит `2d2ab18`) — `success`, оба
+задания зелёные (`Синтаксис (ast)`, `Импорт ядра (без Qt)`; шаг «Импорт app_meta и модулей deployer» —
+success). B36 закрыта.
 
 **Проверено:** `test\_check31.py` (удалён) — **35/35** (см. `project-map.md` §10 п. 18);
 временные файлы удалены; `APP_VERSION` 1.0 не менялась.

@@ -15,6 +15,41 @@
 
 ## Записи
 
+## 18.12.2026 — §32: анализ сцены (MaxFind/мост, без `3dsmaxbatch`), фикс плашки, «Удаление» (фильтры/сортировка), памятка «где искать в Max»
+
+* **Анализ сцены (`deployer\scene_analysis.py`).** `3dsmaxbatch.exe` убран целиком (`BATCH_EXE_NAME`,
+  `run_probe`, `batch_command`, `_kill_process_tree`, `RunOutcome`, статусы `no_batch`/`timeout`).
+  Закрытая сцена: `find_maxfind` находит `MaxFind.exe` в папке Max (корень/`plugins`/`stdplugs`),
+  `scan_max_file` читает `.max` офлайн — блок File Summary Info «Used Plug-Ins» (имена DLL) + сводка
+  (`Total`/`Objects`/`Faces`), `match_required` сверяет с `plugins`/`stdplugs` (рекурсивно, до 3
+  уровней) и сканом окружения; новый вердикт `present` («есть в Max»). Нет Max/MaxFind → `no_max`/
+  `no_maxfind` + «MaxFind не найден — анализ сцены невозможен». Открытая сцена: зонд моста +
+  `pluginManager.plugins()/classes()` (сводка «что стоит»), `analyze_open_scene` (сцена из моста),
+  `same_scene_path` (регистр/слэши/кириллица/`\\?\`/`realpath`/имя), `bridge_scene_decision` →
+  «сцена не та» → диалог в UI (анализировать открытую / открыть в Max / открыть в MaxFind / офлайн).
+* **Плашка `AutoDeploy_Notification`.** Весь код в блоке `( … )`, `local` внутри — `Compile error:
+  no local declarations at top level` исправлен; текст: «Установлен / обновлён: `<имя>` — искать в
+  Customize → Customize User Interface → Category AutoDeploy» (плагины — Plug-in Manager).
+  `installers.build_notification_script`/`write_notification`/`is_broken_notification`/
+  `remove_broken_notifications` (сломанные плашки из `Startup` удаляются при установке).
+* **«Удаление».** `inventory.InstalledRow` + `installed_rows`/`filter_installed`/`sort_installed`
+  (имя/тип/версия/дата/источник) + `installed_versions`/`installed_kinds`; в `main.pyw` — фильтры
+  «Показать»/«Версия Max»/«Тип»/поиск и сортировка, счётчик «показано: N из M»; выбор/удаление и
+  метаданные в `Qt.UserRole` не менялись.
+* **Памятка.** `installers.where_to_find` (`.ms/.mse/.py` → Category «AutoDeploy», `.mcr` → категория
+  из файла, `.dlu/.dlt/.flt/...` → Plug-in Manager, `.mzp` → что создал установщик); строка «🧭 … где
+  искать в Max» в журнале и подсказка у строки «Отчёта установки».
+* **Проверено:** `test\_check32.py` (удалён) — **138/138**: офлайн-разбор (реальная сцена: 44
+  плагина, узлов 31; подмена MaxFind.exe и синтетика), «MaxFind не найден»/нет Max, мост (подмена:
+  SceneMissingPlugIns + pluginManager, `analyze_open_scene`, «сцена не та», fallback), нормализация
+  пути ×6, плашка (блок, `local` не сверху, скобки, текст, удаление сломанной), фильтры/сортировка
+  (ядро + offscreen-таблица + удаление отфильтрованной строки), памятка по типам, регресс (6 вкладок,
+  `.ms` install/uninstall, справка, `APP_VERSION` 1.0); CI-импорт 16/16.
+* **Файлы:** `deployer\scene_analysis.py`, `deployer\installers.py`, `deployer\inventory.py`,
+  `main.pyw`, `README.md`, память (`changelog.md`, `changelog_arch.md`, `backlog.md`,
+  `project-map.md`, `project-map_arch.md`, `requirements-audit.md`), `_exchange\report.md`.
+  `APP_VERSION` 1.0 не менялась.
+
 ## 18.12.2026 — §31: B35 (полный список макросов через файл-дамп), B36 (CI на GitHub — фикс UTF-8), `.exe`, релиз `v1.0`
 
 * **B35 — аудит и реализация.** Причина обрезки: `mcpH_execute_maxscript` (mcp_system.ms) режет
@@ -46,41 +81,7 @@
   `requirements-audit.md`), `_exchange\report.md`; `OUT\*.exe` (не в git).
 
 
-## 18.12.2026 — §30+§28: шапка/меню/подсказки/лаунчер → скриншоты, пересборка `.exe`, релиз `v1.0`
-
-* **Меню убрано (§30 A01):** левое меню `QMenuBar` «Справка» удалено; «О программе»/«Справка» —
-  только кнопками справа; `F1` сохранён (`QAction` на окне с `QKeySequence("F1")`, без полосы меню).
-* **Шапка — две строки (§30 A02):** верхняя — галочка «Показывать подсказки» + «О программе» +
-  «Справка» (справа), нижняя — полоса 6 вкладок на всю ширину (`setCornerWidget` не используется);
-  на 1000×700 и 900×620 «Оценка системы» видна целиком.
-* **Подсказки по делу (§30 A03):** убраны дубли-повторы («Установить», «О программе», «Справка»,
-  «Обновить», «Выбрать все», подписи таблиц/строк); оставлены/переписаны содержательные:
-  «Блок если Max запущен» («Не даёт установить/удалить, пока открыт 3ds Max (файлы могут быть
-  заняты)»), «Проверять совместимость» («Предупреждать, если скрипт заявлен под другую версию
-  (не блокирует установку)»), «Подготовить перетаскивание в Max» («Скопировать файлы в папку и
-  открыть её — перетащите в окно Max вручную»), вкладка «Оценка системы» («оценка по справочнику,
-  не гарантия»), фильтры/сортировка/поиск (на «Проверке» добавлен поиск); в лаунчере — то же
-  («Установить мост»: «Необязательно. Ставит 3dsmax-mcp (vino3dx)… Перед установкой закройте
-  3ds Max.»).
-* **Лаунчер — мост (§30 A04):** `BridgeState.label` коротко («доступен (3ds Max 2024 ENU,
-  объектов: 0)» / «установлен · 3ds Max не запущен» / «не установлен»), новый `BridgeState.hint` —
-  пояснение под строкой мелким серым («необязателен · что даёт» / «запустите 3ds Max — тогда мост
-  заработает»); в окне `bridge_hint`, `refresh_bridge` обновляет обе строки; справка обновлена.
-* **Скриншоты (§28 A):** `screenshots\` — 9 PNG пересняты на вымышленных данных (`C:\TestMax\…`,
-  драйвер `test\_shot30.py` удалён): 6 вкладок, «О программе»/«Справка», лаунчер с новой строкой
-  моста и пояснением; каждый кадр просмотрен — реальных путей/имён нет; README — шапка/подсказки/мост.
-* **Сборка и релиз (§28 B/C):** `py -3 build_exe.py --no-pause` → `OUT\3Ds_Max_Script_Manager.exe`,
-  `OUT\3DSM_Launcher.exe`, `OUT\build.log`; лаунчер `--check`/`--version`; `build\`/`__pycache__`
-  убраны; коммит `§30+§28`, `git push`, `gh release upload v1.0 … --clobber`;
-  `gh release view v1.0 --json` — 2 ассета, не draft, SHA-256 локальных = digest.
-* **Проверено:** `test\_check30.py` (удалён) — **43/43**: AST, нет `menuBar`; offscreen
-  `MainWindow` — 6 вкладок, corner пуст, шапка выше вкладок, дубли подсказок убраны, содержательные
-  на месте, фильтр подсказок по галочке + сохранение, вкладки влезают на 1000×700 и 900×620;
-  лаунчер — 3 состояния моста (строка + пояснение), `bridge_hint` в окне, дублей нет; 9 снимков;
-  сборка и релиз проверены отдельно.
-* **Файлы:** `main.pyw`, `launcher.pyw`, `README.md`, `screenshots\` (9 PNG),
-  `OUT\*.exe` (не в git), память (`changelog.md`, `project-map.md`, `backlog.md`,
-  `requirements-audit.md`), `_exchange\report.md`. `APP_VERSION` 1.0 не менялась.
+> В `changelog_arch.md` перенесена дословно запись «18.12.2026 — §30+§28: шапка/меню/подсказки/лаунчер → скриншоты, пересборка `.exe`, релиз `v1.0`» (§32 — лимит 12 КБ).
 
 > В `changelog_arch.md` перенесена дословно запись «18.12.2026 — §29: лаунчер — мост + подсказки; B34; CI; растягиваемые колонки» (§30 — лимит 12 КБ).
 > В `changelog_arch.md` перенесена дословно запись «18.12.2026 — §27: живая проверка `.py` в Max 2024 (B33) + мост `3dsmax-mcp` в программе» (§29 — лимит 12 КБ).

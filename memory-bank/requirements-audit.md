@@ -1278,3 +1278,54 @@ success). B36 закрыта.
 
 **Проверено:** `test\_check31.py` (удалён) — **35/35** (см. `project-map.md` §10 п. 18);
 временные файлы удалены; `APP_VERSION` 1.0 не менялась.
+
+## §5.32. §32 — анализ сцены (MaxFind/мост, без `3dsmaxbatch`), плашка, «Удаление», памятка
+
+### Факты (только чтение, 18.12.2026)
+
+* `3dsmaxbatch.exe` не работает без лицензии (Max 2014/2022 — `License Error /
+  LICENSE_NOT_CHECKED_OUT`) — решением Заказчика **убран**.
+* `C:\Program Files\Autodesk\3ds Max 2024\MaxFind.exe` — «External MAX File Finder», 26.1.0.2270,
+  Autodesk; оконная утилита (`CreateDialogParamW`, `LISTBOX`, строк CLI и файла результата нет) →
+  для автоматики не годится, годится как «открыть сцену в MaxFind» по кнопке.
+* В `.max` (OLE-контейнер, `test\_сцена на тест\64995_16 cm Blister.max`, 2.35 МБ) есть блок
+  File Summary Info: «Used Plug-Ins» — **44** имени DLL (36 есть в `plugins`/`stdplugs` Max 2024;
+  8 нет: V-Ray ×6 — `vrender2024.dlr`, `vraycolor2024.dlt`, `vrayblendmtl2024.dlt`,
+  `vrayphysicalcamera2024.dlo`, `vray_rtmax2024.dlr`, `vraydirt2024.dlt`; `mrmaterialattribs.gup`
+  (mental ray, убран из Max 2018+); `quad chamfer.dlm`), и сводка `Total: 31` (узлов).
+
+### Варианты закрытого анализа
+
+| Вариант | Итог |
+|---|---|
+| A. Запускать `MaxFind.exe` | окно-диалог без командной строки — не автоматизируется |
+| B. `3dsmaxbatch.exe` | запрещён Заказчиком (лицензия) |
+| C. **Логика MaxFind офлайн**: `MaxFind.exe` как признак + чтение из `.max` «Used Plug-Ins» и сверка с папками Max | **выбран**: 0.1 с, Max не запускается, совпало с ручной проверкой (36/44 в Max 2024) |
+| D. Полный разбор OLE (CFB + `DllDirectory`/`ClassDirectory3`) | тяжело и хрупко; те же имена DLL, что в «Used Plug-Ins» |
+
+### Реализация
+
+* `deployer\scene_analysis.py`: `MAXFIND_EXE_NAME`, `MAXFIND_NOT_FOUND_MESSAGE`, `find_maxfind`,
+  `MaxFileScan`, `scan_max_file` (ASCII + UTF-16LE строки, `_PLUGIN_NAME_RE`, `_STAT_RE`),
+  `installed_plugin_files` (рекурсивно до 3 уровней), `match_required` (+ вердикт `present`),
+  `_decide_verdict` (общий для `match_missing`/`match_required`), `analyze_open_scene`,
+  `bridge_scene_decision`, `same_scene_path`/`_norm_scene_path` (регистр, слэши, кириллица,
+  `\\?\`, `realpath` только для абсолютных путей, сравнение по имени/хвосту), статусы
+  `no_maxfind`/`bridge_unavailable`/`no_open_scene`; `3dsmaxbatch`-путь удалён (`BATCH_EXE_NAME`,
+  `run_probe`, `batch_command`, `_kill_process_tree`, `RunOutcome`, `_license_note`, `no_batch`/
+  `timeout`). Зонд моста дополнен `pluginManager.plugins()/classes()` (`SDM_PLUGIN_COUNT`/
+  `SDM_CLASS_COUNT`, try/catch — методы MAXScript на живом Max не проверялись, мост был недоступен).
+* `deployer\installers.py`: `where_to_find` (памятка по типу), `macro_category`,
+  `build_notification_script`/`write_notification` (блок `( … )`, `local` внутри — ошибка
+  `no local declarations at top level: installedFiles` исправлена), `is_broken_notification`/
+  `remove_broken_notifications` (сломанные плашки из `Startup` удаляются при установке).
+* `deployer\inventory.py`: `InstalledRow`, `installed_rows`, `filter_installed` (поиск/версия/
+  своё-чужое/тип), `sort_installed` (имя/тип/версия/дата/источник), `installed_versions`/`kinds`.
+* `main.pyw`: кнопка «🧿 Открытая сцена (мост)», `ask_other_scene` (диалог «сцена не та»:
+  анализировать открытую / открыть в Max / открыть в MaxFind / офлайн / отмена), `_open_in_maxfind`,
+  `_open_scene_in_max`, `SceneAnalysisWorker(open_scene=True)`, фильтры/сортировка «Удаления»,
+  подсказка-памятка у строки «Отчёта установки» и строка «🧭 … где искать в Max» в журнале,
+  обновлённая справка; `ORIGIN_*_LABEL` переехали в ядро.
+
+**Проверено:** `test\_check32.py` (удалён) — **138/138** (см. `project-map.md` §10 п. 19);
+CI-импорт 16/16; временные файлы и тест удалены; `APP_VERSION` 1.0 не менялась.

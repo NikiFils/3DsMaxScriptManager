@@ -536,3 +536,22 @@ old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — 
     3 состояния моста (строка + пояснение), `bridge_hint`, дублей подсказок нет; 9 скриншотов
     (`screenshots\`), пересборка `OUT\*.exe` (build.log, `--check`/`--version`), релиз `v1.0`
     (`gh release view --json` — 2 ассета, SHA-256 = digest). Подробности — `requirements-audit.md` §5.30.
+
+## §32: перенесено из `project-map.md` §10 (дословно)
+
+18. §31: `test\_check31.py` (удалён) — **35/35**: B35 (код дампа, полный список
+    1200 строк, fallback ×3, `BridgeUnavailable`, ошибка MAXScript; живой мост —
+    1946 макросов, `truncated=False`, дамп удалён, старый путь 221 строка); B36
+    (`ci.yml`: `PYTHONIOENCODING`, `reconfigure` ×2, YAML, оба шага под cp1252 — rc 0,
+    без `reconfigure` — `UnicodeEncodeError`). Подробности — `requirements-audit.md` §5.31.
+
+## §32: перенесено из `project-map.md` §1 (дословно)
+
+§31: B35 — полный список макросов (файл-дамп `openLog` + `macros.list()`; `mcp_bridge.list_macros`,
+fallback — `output`); B36 — CI на GitHub зелёный (`PYTHONIOENCODING: utf-8` +
+`sys.stdout.reconfigure`); `.exe` пересобраны, релиз `v1.0` перезалит.
+
+§30: меню `QMenuBar` убрано (кнопки справа, `F1` — `QAction` окна), шапка в две строки (подсказки +
+«О программе»/«Справка» справа, ниже 6 вкладок на всю ширину), подсказки только по делу, лаунчер —
+короткая строка моста + серое пояснение (`BridgeState.hint`); §28 — 9 снимков, `.exe` пересобраны,
+релиз `v1.0` перезалит.

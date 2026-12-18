@@ -4,6 +4,7 @@ import re
 import json
 import ctypes
 import atexit
+import subprocess
 import importlib.util
 from pathlib import Path
 from datetime import datetime
@@ -165,13 +166,15 @@ from PySide6.QtGui import QDragEnterEvent, QAction, QKeySequence
 
 # --- §16: ядро без Qt вынесено в пакет `deployer\` (логика не менялась, импорты относительные) ---
 # Обработчики установки (§7) и удаления + техпроверка (§8) — `deployer\installers.py`
+from deployer import installers
 from deployer.installers import Target, MzpInstaller, install_file, uninstall_record, verify_install
 
 # Реестр установленного (§8): атомарная запись — `deployer\registry_store.py`
 from deployer import registry_store
 
-# Скан установленного (B17) и удаление «чужого» (§8): ядро без Qt — `deployer\inventory.py`
-from deployer.inventory import KIND_LABELS, scan_installed, remove_foreign
+# Скан установленного (B17), удаление «чужого» (§8) и §32 — фильтры/сортировка: `deployer\inventory.py`
+from deployer import inventory
+from deployer.inventory import remove_foreign
 
 # Совместимость с выбранной версией Max (§9, B15): предупреждение, не запрет — `deployer\compat.py`
 from deployer import compat
@@ -331,9 +334,8 @@ INFO_BUTTON_STYLE = (
 INFO_TAB_ABOUT = "О программе"
 INFO_TAB_HELP = "Справка"
 
-# Подписи колонки «Источник» таблицы «Установленные скрипты» (§8)
-ORIGIN_OWN_LABEL = "установлено программой"
-ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
+# §32: подписи колонки «Источник» таблицы «Удаление» переехали в ядро
+# (`inventory.ORIGIN_OWN_LABEL` / `inventory.ORIGIN_FOREIGN_LABEL`)
 
 # Что принимает очередь: прежние типы + плагины (§9, B15: .dlu, .dlt, .flt; §23, B28: .dlo, .dlr, .dle, .dla, .gup)
 QUEUE_EXTENSIONS = ('.ms', '.mcr', '.py', '.dlm', '.dll', '.mzp', '.mse',
@@ -590,6 +592,9 @@ class InstallWorker(QThread):
                                          compat_warning)
                         success_count += 1
                         installed_names.append(src.name)
+                        # §32: памятка «где искать в Max» — в журнал (и в подсказку отчёта)
+                        self.log.emit("🧭 " + src.name + ": где искать в Max — "
+                                      + installers.where_to_find(src.name))
                     else:
                         reason = "; ".join(problems)
                         self.report.emit(src.name, result.kind, str(result.dest_dir or ""), False,
@@ -641,30 +646,20 @@ class InstallWorker(QThread):
         self.log.emit("ℹ️ Закройте 3ds Max и повторите установку оставшихся файлов.")
 
     def _create_notification_script(self, startup_dir: Path, installed_files: List[str]):
-        startup_dir = Path(startup_dir)
-        startup_dir.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        script_path = startup_dir / f"AutoDeploy_Notification_{timestamp}.ms"
-        file_list_str = ", ".join(f'"{f}"' for f in installed_files)
-        # Используем правильный синтаксис MaxScript с проверкой на пустой массив
-        script_content = f'''-- AutoDeploy Notification {timestamp}
-local installedFiles = #({file_list_str})
-local msg = ""
-if installedFiles.count == 1 then (
-    msg = "Был установлен / обновлён скрипт:\\n\\n" + installedFiles[1]
-) else if installedFiles.count > 1 then (
-    msg = "Были установлены / обновлены скрипты:\\n\\n"
-    for i = 1 to installedFiles.count do (
-        msg += "• " + installedFiles[i] + "\\n"
-    )
-) else (
-    msg = "Установка завершена."
-)
-messageBox msg title:"AutoDeploy" icon:#information
--- Удаляем себя после показа
-deleteFile (getThisScriptFilename())
-'''
-        script_path.write_text(script_content, encoding='utf-8')
+        """§32: плашка `AutoDeploy_Notification_<ts>.ms` — без `local` верхнего уровня.
+
+        Баг прежней версии (`Compile error: no local declarations at top level: installedFiles`)
+        исправлен: текст плашки собирает ядро (`installers.build_notification_script`) — весь
+        код в блоке `( … )`, `local` объявлены внутри. Перед записью из `Startup` убираются
+        сломанные плашки прежних запусков (`installers.remove_broken_notifications`).
+        Текст: «Установлен / обновлён: `<имя>` — искать в Customize → Category AutoDeploy».
+        """
+        for removed in installers.remove_broken_notifications([self.target_obj]):
+            self.log.emit(f"🧹 Удалён сломанный скрипт уведомления: {removed}")
+        script_path = installers.write_notification(startup_dir, installed_files)
+        if script_path is None:
+            self.log.emit(f"⚠️ Не удалось записать скрипт уведомления в {startup_dir}")
+            return
         self.log.emit(f"✅ Создан скрипт уведомления: {script_path}")
 
 # --- Окна «О программе» и «Справка» (данные — из app_meta.py) ---
@@ -699,11 +694,18 @@ def help_text() -> str:
         "   установка не идёт.",
         "4. Нажмите «Установить». Результат по каждому файлу — в таблице «Отчёт установки».",
         "   Очередь, отчёт и таблицы растягиваются мышью (у таблиц есть прокрутка).",
+        "5. Где искать установленное в Max — строка «🧭 … где искать в Max» в журнале и",
+        "   подсказка у строки отчёта: .ms/.mse/.py → Customize → Customize User Interface →",
+        "   Category «AutoDeploy» (наша .mcr-обёртка), плагины (.dlu/.dlt/.flt…) → Customize →",
+        "   Plug-in Manager (или Utilities). При запуске Max один раз покажется плашка",
+        "   «Установлен / обновлён: <имя> — искать в Customize → Category AutoDeploy».",
         "",
         "Вкладка «Удаление» (установленные скрипты):",
         "1. Таблица «Установленные скрипты»: свои (записи реестра программы) и найденные",
         "   сканом по стандартным папкам 3ds Max с пометкой «вне программы (вручную)».",
         "   Счётчики (сколько своих / чужих) — в строке над таблицей.",
+        "   Фильтры: «Показать» (все / только своё / только чужое), «Версия Max», «Тип»,",
+        "   поиск по имени и пути; сортировка: имя, тип, версия Max, дата, источник.",
         "2. «Обновить» — перечитать реестр и просканировать стандартные папки Max.",
         "3. «Удалить выбранное» удаляет выбранные компоненты: файлы, .mcr-обёртки,",
         "   Startup-скрипты и записи реестра. Для установленного вручную — предупреждение и",
@@ -731,18 +733,20 @@ def help_text() -> str:
         "    сама 3ds Max и посторонние программы в список не попадают.",
         "",
         "Вкладка «Анализ сцены» (что нужно сцене .max):",
-        "  • «Выбрать .max» → «Проверить сцену»: запускается 3dsmaxbatch.exe выбранной версии",
-        "    3ds Max (только чтение: сцена не сохраняется, рендер не запускается), Max сам",
-        "    сообщает, каких плагинов сцене не хватает (SceneMissingPlugIns);",
-        "  • таблица: плагин/файл, класс, class id, статус («не хватает» / «стоит, но не",
-        "    загружен» / «файл есть, не загружен» / «стоит для другой версии Max») и что делать;",
+        "  • «Выбрать .max» → «Проверить сцену» (закрытая сцена): программа находит MaxFind.exe",
+        "    в папке 3ds Max и разбирает файл сцены офлайн — список «Used Plug-Ins» (имена DLL",
+        "    плагинов, которые использует сцена) и сводку (число узлов); Max НЕ запускается и",
+        "    сцена не сохраняется; 3dsmaxbatch.exe не используется (без лицензии он не работает);",
+        "  • каждой сцене — свой вердикт по плагину: «есть в Max» (файл в plugins/stdplugs),",
+        "    «не хватает», «стоит для другой версии Max», «стоит, но не загружен»;",
+        "  • «🧿 Открытая сцена (мост)» — спросить запущенный 3ds Max через мост 3dsmax-mcp:",
+        "    SceneMissingPlugIns (чего не хватает) + pluginManager (что стоит) + узлы и классы;",
+        "    путь из поля не нужен — сцена, открытая в Max, берётся из моста;",
         "  • «Сравнивать с установленным» — сверка с «Окружением Max» и папками plugins/stdplugs;",
-        "  • анализ требует установленного 3ds Max с 3dsmaxbatch.exe (3ds Max 2018.4 и новее);",
-        "    нет Max / нет лицензии / таймаут — понятное сообщение в сводке и «Журнале»;",
-        "  • отсутствие лицензии — НЕ ошибка программы: 3dsmaxbatch.exe просто не отвечает за",
-        "    отведённое время («3dsmaxbatch не ответил за 180 с — нет лицензии / Max завис?»",
-        "    или «3ds Max не получил лицензию (License Error / LICENSE_NOT_CHECKED_OUT)»);",
-        "    пакетный запуск в этом случае невозможен — откройте сцену в 3ds Max вручную.",
+        "  • нет 3ds Max или нет MaxFind.exe — понятное сообщение «MaxFind не найден — анализ",
+        "    сцены невозможен» (без падений); мост недоступен — «мост 3dsmax-mcp недоступен»;",
+        "  • если в Max открыта ДРУГАЯ сцена — программа спрашивает: анализировать открытую",
+        "    (мост), открыть выбранную в Max, открыть её в MaxFind.exe или разобрать офлайн.",
         "",
         "Вкладка «Проверка работоспособности» (3ds Max должен быть ЗАПУЩЕН):",
         "  • 1) запустите 3ds Max; 2) отметьте скрипты (или «Выбрать все»); 3) «Проверить отмеченные»;",
@@ -883,25 +887,35 @@ def build_help_dialog(parent=None) -> QDialog:
     return InfoDialog(parent, tab=1)
 
 
-# --- §12 (B18): анализ сцены .max в отдельном потоке (3dsmaxbatch может идти долго) ---
+# --- §12 (B18) / §32: анализ сцены .max в отдельном потоке (MaxFind/мост — не мгновенно) ---
 class SceneAnalysisWorker(QThread):
-    """Запускает `scene_analysis.analyze_scene` вне UI-потока и отдаёт результат сигналом."""
+    """Запускает `scene_analysis.analyze_scene` (или `analyze_open_scene`) вне UI-потока.
+
+    §32: `open_scene=True` — «анализировать открытую сцену»: сцена берётся из моста
+    `3dsmax-mcp`, путь из поля интерфейса не нужен (Max отвечает через мост).
+    """
 
     finished_result = Signal(object)
     log = Signal(str)
 
-    def __init__(self, scene_path: str, max_version: str = "", compare: bool = True):
+    def __init__(self, scene_path: str, max_version: str = "", compare: bool = True,
+                 open_scene: bool = False):
         super().__init__()
         self.scene_path = scene_path
         self.max_version = max_version
         self.compare = compare
+        self.open_scene = bool(open_scene)
         self.result: Optional[scene_analysis.SceneAnalysisResult] = None
 
     def run(self):
         try:
-            self.result = scene_analysis.analyze_scene(
-                self.scene_path, max_version=self.max_version, compare=self.compare,
-                log=self.log.emit)
+            if self.open_scene:
+                self.result = scene_analysis.analyze_open_scene(
+                    compare=self.compare, max_version=self.max_version, log=self.log.emit)
+            else:
+                self.result = scene_analysis.analyze_scene(
+                    self.scene_path, max_version=self.max_version, compare=self.compare,
+                    log=self.log.emit)
         except Exception as error:                 # анализ не должен ронять окно
             self.result = scene_analysis.SceneAnalysisResult(
                 scene=str(self.scene_path), status=scene_analysis.STATUS_ERROR,
@@ -1099,6 +1113,51 @@ class MainWindow(QMainWindow):
         tbl_btn_layout.addStretch()
         delete_layout.addLayout(tbl_btn_layout)
 
+        # §32 C01: фильтры и сортировка таблицы «Удаление» (своё/чужое, версия, тип, поиск)
+        del_filter_row = QHBoxLayout()
+        del_filter_row.addWidget(QLabel("Показать:"))
+        self.del_origin = QComboBox()
+        self.del_origin.setToolTip("Фильтр «своё / чужое»: запись реестра программы "
+                                   "или найденное сканом папок 3ds Max")
+        self.del_origin.addItem("все", userData="")
+        self.del_origin.addItem("только своё", userData=inventory.ORIGIN_OWN)
+        self.del_origin.addItem("только чужое", userData=inventory.ORIGIN_FOREIGN)
+        self.del_origin.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
+        del_filter_row.addWidget(self.del_origin)
+
+        del_filter_row.addWidget(QLabel("Версия Max:"))
+        self.del_version = QComboBox()
+        self.del_version.setToolTip("Фильтр по версии 3ds Max, в чьих папках лежит компонент")
+        self.del_version.addItem("все версии", userData="")
+        self.del_version.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
+        del_filter_row.addWidget(self.del_version)
+
+        del_filter_row.addWidget(QLabel("Тип:"))
+        self.del_kind = QComboBox()
+        self.del_kind.setToolTip("Фильтр по типу компонента: скрипт, плагин, макрос, "
+                                 "Startup, пакет, тип записи реестра")
+        self.del_kind.addItem("все типы", userData="")
+        self.del_kind.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
+        del_filter_row.addWidget(self.del_kind)
+
+        del_filter_row.addWidget(QLabel("Сортировка:"))
+        self.del_sort = QComboBox()
+        self.del_sort.setToolTip("Сортировка: имя, тип, версия Max, дата, источник")
+        for sort_key in inventory.SORT_KEYS:
+            self.del_sort.addItem(inventory.SORT_LABELS.get(sort_key, sort_key),
+                                  userData=sort_key)
+        self.del_sort.currentIndexChanged.connect(lambda _i: self.apply_installed_filters())
+        del_filter_row.addWidget(self.del_sort)
+
+        del_filter_row.addWidget(QLabel("🔎 Поиск:"))
+        self.del_search = QLineEdit()
+        self.del_search.setPlaceholderText("имя, путь…")
+        self.del_search.setToolTip("Поиск по имени и пути установленного компонента")
+        self.del_search.setClearButtonEnabled(True)
+        self.del_search.textChanged.connect(lambda _text: self.apply_installed_filters())
+        del_filter_row.addWidget(self.del_search, 1)
+        delete_layout.addLayout(del_filter_row)
+
         self.installed_table = QTableWidget()
         self.installed_table.setColumnCount(6)
         self.installed_table.setHorizontalHeaderLabels(
@@ -1110,6 +1169,10 @@ class MainWindow(QMainWindow):
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         _stretch_table(self.installed_table, 180)
         delete_layout.addWidget(self.installed_table, 1)
+        # §32 C01: все строки (до фильтров) и счётчики для сводки вкладки «Удаление»
+        self._installed_rows: List[inventory.InstalledRow] = []
+        self._installed_registry_count = 0
+        self._installed_targets_count = 0
 
         # --- §20 A01/A02: журнал — один на все вкладки, внизу окна, в сплиттере ---
         log_panel = QWidget()
@@ -1219,14 +1282,23 @@ class MainWindow(QMainWindow):
             "🔎 Сравнивать с установленным («требуется сцене» vs «стоит у нас»)")
         self.chk_scene_compare.setChecked(True)
         self.chk_scene_compare.setToolTip(
-            "Сравнивать недостающие плагины с установленным (скан окружения и папки "
-            "плагинов Max). Снято — только список из Max")
+            "Сравнивать плагины сцены с установленным (папки плагинов Max и скан окружения). "
+            "Снято — только список плагинов, которые использует сцена")
         scene_buttons.addWidget(self.chk_scene_compare)
         scene_buttons.addStretch()
+        # §32: «анализировать открытую сцену» — через мост 3dsmax-mcp, путь из поля не нужен
+        self.btn_scene_open = QPushButton("🧿 Открытая сцена (мост)")
+        self.btn_scene_open.setToolTip(
+            "Спросить запущенный 3ds Max (мост 3dsmax-mcp) про уже открытую сцену: "
+            "недостающие плагины (SceneMissingPlugIns) и сводку pluginManager; "
+            "сцена не загружается и не сохраняется")
+        self.btn_scene_open.clicked.connect(self.start_open_scene_analysis)
+        scene_buttons.addWidget(self.btn_scene_open)
         self.btn_scene_analyze = QPushButton("🔍 Проверить сцену")
         self.btn_scene_analyze.setToolTip(
-            "Запустить 3dsmaxbatch.exe (только чтение: сцена не сохраняется) и спросить "
-            "Max, каких плагинов сцене не хватает")
+            "Закрытая сцена: MaxFind.exe из папки 3ds Max + офлайн-разбор .max (список "
+            "«Used Plug-Ins»), сверка с папками плагинов и окружением. Max не запускается "
+            "и сцена не сохраняется; нет Max/MaxFind — понятное сообщение")
         self.btn_scene_analyze.setEnabled(False)
         self.btn_scene_analyze.clicked.connect(self.start_scene_analysis)
         scene_buttons.addWidget(self.btn_scene_analyze)
@@ -1468,43 +1540,79 @@ class MainWindow(QMainWindow):
         if status and error_msg:          # §9: предупреждение о совместимости рядом с успехом
             status_text += f" ⚠️ {error_msg}"
         self.report_table.setItem(row, 3, QTableWidgetItem(status_text))
+        # §32 D01: памятка «где искать в Max» — подсказка у строки «Отчёта установки»
+        hint = installers.where_to_find(filename)
+        if hint:
+            tooltip = "Где искать в Max: " + hint
+            for column in range(self.report_table.columnCount()):
+                cell = self.report_table.item(row, column)
+                if cell is not None:
+                    cell.setToolTip(tooltip)
 
     def _install_targets(self) -> List[Target]:
         """Цели (версии Max) для скана и удаления — из кэша детектора."""
         return [Target.from_dict(v) for v in MaxDetector.get_versions()]
 
     def refresh_installed_table(self):
-        """Таблица «Установленные скрипты»: записи реестра + найденное сканом «чужое» (B17)."""
+        """Таблица «Установленные скрипты»: реестр + скан «чужого» (§32: с фильтрами)."""
         reg = get_registry()
-        rows: List[Tuple[str, str, str, str, str, str, Dict[str, Any]]] = []
-        for key, entry in reg.items():
-            info = registry_store.normalize_entry(entry)
-            rows.append((key.split("|")[0], info.get("type", "unknown"), info.get("version", ""),
-                         info.get("path", ""), info.get("date", ""), ORIGIN_OWN_LABEL,
-                         {"kind": "registry", "key": key}))
         targets = self._install_targets()
-        foreign = [c for c in scan_installed(targets, reg) if c.origin != "own"]
-        foreign.sort(key=lambda c: (c.version, c.kind, c.name.lower()))
-        for component in foreign:
-            label = KIND_LABELS.get(component.kind, component.kind)
-            if component.is_dir:
-                label += " (папка)"
-            rows.append((component.name, label, component.version or "—", str(component.path),
-                         component.mtime, ORIGIN_FOREIGN_LABEL,
-                         {"kind": "foreign", "component": component}))
-        self.installed_table.setRowCount(len(rows))
-        for row, (name, ftype, version, path, date, origin, meta) in enumerate(rows):
-            for column, value in enumerate((name, ftype, version, path, date, origin)):
-                item = QTableWidgetItem(value)
-                if column == 0:
-                    item.setData(Qt.UserRole, meta)
-                self.installed_table.setItem(row, column, item)
-        # §20 A01: счётчики на вкладке «Удаление»
-        self.installed_summary.setText(
-            f"📦 Установленные скрипты: всего {len(rows)} — своих (реестр программы) "
-            f"{len(reg)}, вне программы {len(foreign)}; версий 3ds Max в скане: {len(targets)}")
+        # §32 C01: строки собирает ядро (`inventory.installed_rows`) — то же, что было в UI
+        self._installed_rows = inventory.installed_rows(reg, targets)
+        self._installed_registry_count = len(reg)
+        self._installed_targets_count = len(targets)
+        self._refresh_installed_filter_lists()
+        self.apply_installed_filters()
+        foreign_count = sum(1 for row in self._installed_rows
+                            if row.origin_key == inventory.ORIGIN_FOREIGN)
         self.log_msg(f"Таблица обновлена: {len(reg)} записей реестра, "
-                     f"{len(foreign)} вне программы")
+                     f"{foreign_count} вне программы")
+
+    def _refresh_installed_filter_lists(self) -> None:
+        """§32 C01: значения фильтров «Версия Max» и «Тип» — по текущим строкам."""
+        rows = self._installed_rows
+        for combo, values, prefix in (
+                (self.del_version, inventory.installed_versions(rows), "3ds Max "),
+                (self.del_kind, inventory.installed_kinds(rows), "")):
+            current = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem("все версии" if combo is self.del_version else "все типы",
+                          userData="")
+            for value in values:
+                combo.addItem(prefix + value, userData=value)
+            index = combo.findData(current if current is not None else "")
+            combo.setCurrentIndex(index if index >= 0 else 0)
+            combo.blockSignals(False)
+
+    def apply_installed_filters(self) -> None:
+        """§32 C01: фильтры (своё/чужое, версия, тип, поиск) и сортировка «Удаления»."""
+        rows = inventory.sort_installed(
+            inventory.filter_installed(
+                self._installed_rows,
+                query=self.del_search.text(),
+                version=str(self.del_version.currentData() or ""),
+                origin=str(self.del_origin.currentData() or ""),
+                kind=str(self.del_kind.currentData() or "")),
+            self.del_sort.currentData() or inventory.SORT_NAME)
+        self.installed_table.setRowCount(len(rows))
+        for row, item_row in enumerate(rows):
+            values = (item_row.name, item_row.kind_display, item_row.version or "—",
+                      item_row.path, item_row.date, item_row.origin)
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                if column == 0:
+                    cell.setData(Qt.UserRole, item_row.meta)
+                self.installed_table.setItem(row, column, cell)
+        # §20 A01: счётчики на вкладке «Удаление» (+ сколько показано после фильтров)
+        total = len(self._installed_rows)
+        shown = "" if len(rows) == total else f"; показано: {len(rows)} из {total}"
+        self.installed_summary.setText(
+            f"📦 Установленные скрипты: всего {total} — своих (реестр программы) "
+            f"{self._installed_registry_count}, вне программы "
+            f"{total - self._installed_registry_count}; версий 3ds Max в скане: "
+            f"{self._installed_targets_count}{shown}")
 
     # --- §11 (B19) / §20 A03: окружение 3ds Max — рендеры, плагины, мосты, софт, патчи ---
     def refresh_max_choice_lists(self) -> None:
@@ -1629,8 +1737,104 @@ class MainWindow(QMainWindow):
         self.scene_summary.setText(
             f"🎬 Анализ сцены .max: {Path(str(path)).name} — нажмите «Проверить сцену»")
 
+    # §32: что выбрал пользователь, когда в Max открыта другая сцена
+    SCENE_ACTION_OPEN_SCENE = "open_scene"     # анализировать открытую сцену (мост)
+    SCENE_ACTION_OPEN_IN_MAX = "open_in_max"   # открыть выбранную сцену в Max (мост)
+    SCENE_ACTION_MAXFIND = "maxfind"           # открыть выбранную в MaxFind.exe
+    SCENE_ACTION_ANALYZE = "analyze"           # анализировать выбранный файл офлайн
+    SCENE_ACTION_CANCEL = "cancel"
+
+    def ask_other_scene(self, opened: str, chosen: str) -> str:
+        """§32: в Max открыта другая сцена — спросить, что делать (диалог, а не молча)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Анализ сцены")
+        box.setText("В 3ds Max открыта другая сцена.")
+        box.setInformativeText(
+            f"В Max: {opened}\nВыбрана: {chosen}\n\n"
+            "«Анализировать открытую» — через мост 3dsmax-mcp (ничего не загружается); "
+            "«Открыть выбранную в Max» заменит открытую сцену (несохранённые изменения "
+            "могут потеряться); «Открыть в MaxFind» — внешняя утилита MaxFind.exe; "
+            "«Анализировать выбранную (офлайн)» — MaxFind-разбор файла без Max.")
+        open_scene_btn = box.addButton("Анализировать открытую", QMessageBox.ButtonRole.AcceptRole)
+        open_in_max_btn = box.addButton("Открыть выбранную в Max",
+                                        QMessageBox.ButtonRole.ActionRole)
+        maxfind_btn = box.addButton("Открыть в MaxFind", QMessageBox.ButtonRole.ActionRole)
+        analyze_btn = box.addButton("Анализировать выбранную (офлайн)",
+                                    QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is open_scene_btn:
+            return self.SCENE_ACTION_OPEN_SCENE
+        if clicked is open_in_max_btn:
+            return self.SCENE_ACTION_OPEN_IN_MAX
+        if clicked is maxfind_btn:
+            return self.SCENE_ACTION_MAXFIND
+        if clicked is analyze_btn:
+            return self.SCENE_ACTION_ANALYZE
+        return self.SCENE_ACTION_CANCEL
+
+    def _open_in_maxfind(self, scene_path: str) -> bool:
+        """§32: открыть сцену во внешней утилите MaxFind.exe (GUI из папки Max)."""
+        data = self.ver.currentData()
+        version = str(data.get("version", "")) if data else ""
+        root, _version = scene_analysis.resolve_max(None, version)
+        maxfind = scene_analysis.find_maxfind(root) if root else None
+        if maxfind is None:
+            self.log_msg(f"⚠️ {scene_analysis.MAXFIND_NOT_FOUND_MESSAGE}: MaxFind.exe не найден")
+            QMessageBox.warning(self, "MaxFind", scene_analysis.MAXFIND_NOT_FOUND_MESSAGE)
+            return False
+        try:
+            subprocess.Popen([str(maxfind), str(scene_path)], cwd=str(Path(maxfind).parent))
+        except OSError as error:
+            self.log_msg(f"❌ Не удалось запустить MaxFind.exe: {error}")
+            return False
+        self.log_msg(f"🧿 Сцена открыта в MaxFind: {scene_path}")
+        return True
+
+    def _open_scene_in_max(self, scene_path: str) -> bool:
+        """§32: открыть выбранную сцену в запущенном Max через мост (сцена заменяется)."""
+        answer = QMessageBox.question(
+            self, "Открыть сцену в 3ds Max",
+            "Открыть выбранную сцену в запущенном 3ds Max?\n\n"
+            "Текущая сцена в Max будет заменена — несохранённые изменения потеряются.\n"
+            "Сцена загружается тихо (quiet:true). Продолжить?",
+            QMessageBox.Yes | QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return False
+        code = "loadMaxFile " + scene_analysis._maxscript_string(scene_path) + " quiet:true"
+        try:
+            result = scene_analysis.mcp_bridge.execute_maxscript(code, read_only=False)
+        except scene_analysis.mcp_bridge.BridgeError as error:
+            self.log_msg(f"❌ Мост 3dsmax-mcp: не удалось открыть сцену — {error}")
+            QMessageBox.warning(self, "3ds Max", f"Не удалось открыть сцену:\n{error}")
+            return False
+        ok = isinstance(result, dict) and result.get("success") is not False
+        self.log_msg(("✅ Сцена открыта в Max: " if ok else "⚠️ Max ответил ошибкой: ")
+                     + scene_path)
+        return ok
+
+    def start_open_scene_analysis(self) -> None:
+        """§32: «анализировать открытую сцену» — через мост, путь из поля не нужен."""
+        if self._scene_worker is not None and self._scene_worker.isRunning():
+            self.log_msg("⏳ Анализ сцены уже идёт — дождитесь результата")
+            return
+        data = self.ver.currentData()
+        version = str(data.get("version", "")) if data else ""
+        self.scene_summary.setText(
+            "⏳ Анализ открытой сцены… (мост 3dsmax-mcp: SceneMissingPlugIns + pluginManager)")
+        self.scene_table.setRowCount(0)
+        self._scene_result = None
+        self._scene_worker = SceneAnalysisWorker(
+            "", max_version=version, compare=self.chk_scene_compare.isChecked(),
+            open_scene=True)
+        self._scene_worker.log.connect(self.log_msg)
+        self._scene_worker.finished_result.connect(self.on_scene_analysis_finished)
+        self._scene_worker.start()
+
     def start_scene_analysis(self) -> None:
-        """Запустить анализ сцены в отдельном потоке (3dsmaxbatch может идти долго)."""
+        """Запустить анализ сцены `.max`: MaxFind/мост, без 3dsmaxbatch (§32)."""
         scene_path = self.scene_path_edit.text().strip()
         if not scene_path:
             self.log_msg("⚠️ Сцена .max не выбрана")
@@ -1638,12 +1842,30 @@ class MainWindow(QMainWindow):
         if self._scene_worker is not None and self._scene_worker.isRunning():
             self.log_msg("⏳ Анализ сцены уже идёт — дождитесь результата")
             return
+        # §32: в Max может быть открыта другая сцена — спрашиваем, а не решаем молча
+        decision, opened = scene_analysis.bridge_scene_decision(scene_path)
+        if decision == scene_analysis.BRIDGE_DECISION_OTHER_SCENE:
+            self.log_msg(f"ℹ️ В 3ds Max открыта другая сцена: {opened}")
+            action = self.ask_other_scene(opened, scene_path)
+            if action == self.SCENE_ACTION_OPEN_SCENE:
+                self.start_open_scene_analysis()
+                return
+            if action == self.SCENE_ACTION_OPEN_IN_MAX:
+                if self._open_scene_in_max(scene_path):
+                    self.start_open_scene_analysis()
+                return
+            if action == self.SCENE_ACTION_MAXFIND:
+                self._open_in_maxfind(scene_path)
+                return
+            if action == self.SCENE_ACTION_CANCEL:
+                self.log_msg("ℹ️ Анализ сцены отменён")
+                return
+            # SCENE_ACTION_ANALYZE — продолжаем офлайн-анализ выбранного файла
         data = self.ver.currentData()
         version = str(data.get("version", "")) if data else ""
         self.btn_scene_analyze.setEnabled(False)
         self.scene_summary.setText(
-            "⏳ Анализ сцены… (если сцена открыта в 3ds Max — ответ через мост 3dsmax-mcp "
-            "придёт сразу; иначе 3dsmaxbatch может работать до нескольких минут)")
+            "⏳ Анализ сцены… (MaxFind.exe + офлайн-разбор .max; Max не запускается)")
         self.scene_table.setRowCount(0)
         self._scene_result = None
         self._scene_worker = SceneAnalysisWorker(scene_path, max_version=version,
@@ -1656,6 +1878,8 @@ class MainWindow(QMainWindow):
     def on_scene_analysis_finished(self, result) -> None:
         """Показать результат анализа сцены: сводка, таблица «плагин → статус», журнал."""
         self._scene_result = result
+        if result.scene and not self.scene_path_edit.text().strip():
+            self.scene_path_edit.setText(str(result.scene))   # §32: сцена из моста
         self.btn_scene_analyze.setEnabled(bool(self.scene_path_edit.text().strip()))
         self.scene_summary.setText("🎬 " + result.summary())
         self._fill_scene_table(result)

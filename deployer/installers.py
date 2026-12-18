@@ -28,6 +28,12 @@ Python-файла Python-хостом 3ds Max (есть в Max с Python; 2022/2
 
 Пути, папки и имена — как в `InstallWorker` до §7: поведение для
 `.ms/.mse/.py/.mcr/.mzp/.dll/.dlm` не меняется.
+
+§32: `where_to_find` — памятка «где искать в Max» по типу файла (`Customize → Customize User
+Interface → Category «AutoDeploy»` для наших `.mcr`-обёрток, `Plug-in Manager` для плагинов);
+`build_notification_script`/`write_notification` — плашка `AutoDeploy_Notification_<ts>.ms`
+в `Startup` без `local` верхнего уровня (баг «Compile error: no local declarations at top
+level»); `is_broken_notification`/`remove_broken_notifications` — убрать сломанные плашки.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ import tempfile
 import zipfile
 import zlib
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -1049,3 +1056,188 @@ def verify_install(report: Report, target: Target,
         if not present:
             problems.append(f"нет записи в реестре: {Path(report.source).name}|{target.version}")
     return not problems, problems
+
+
+# --- §32: памятка «где искать в Max» и плашка AutoDeploy_Notification --------------------
+
+# Категория наших .mcr-обёрток (`_write_macro_wrapper` / `_write_py_macro_wrapper`)
+HINT_CATEGORY = "AutoDeploy"
+HINT_CUI = "Customize → Customize User Interface"
+HINT_PLUGIN_MANAGER = "Customize → Plug-in Manager (или Utilities)"
+NOTIFICATION_PREFIX = "AutoDeploy_Notification"
+NOTIFICATION_TITLE = "AutoDeploy"
+
+# Расширения плагинов Max (dlu/dlt/flt/... → Plug-in Manager)
+_PLUGIN_HINT_EXTS = (".dll", ".dlm", ".dlt", ".dlu", ".dlo", ".dlr", ".dle", ".dla", ".flt",
+                     ".flr", ".gup", ".bmi", ".bms", ".dlh", ".dlk", ".dlc")
+_MCR_CATEGORY_RE = re.compile(r'category\s*:\s*"([^"]*)"', re.IGNORECASE)
+
+
+def _read_head(path: Path, limit: int = 4096) -> str:
+    """Начало файла как текст (регистр не меняем — категория `.mcr` важна как в файле)."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(limit).decode("utf-8", "ignore")
+    except OSError:
+        return ""
+
+
+def macro_category(text: Any, default: str = "") -> str:
+    """Категория `macroScript` из текста `.mcr` (`category:"…"`); пусто — не нашли."""
+    match = _MCR_CATEGORY_RE.search(str(text or ""))
+    return match.group(1).strip() if match else default
+
+
+def where_to_find(name_or_path: Any, content: Any = None) -> str:
+    """§32: памятка «где искать в Max» по типу установленного файла.
+
+    * `.ms`, `.mse`, `.py` → `Customize → Customize User Interface → Category «AutoDeploy» →
+      <имя>` (наша `.mcr`-обёртка в `usermacros`);
+    * `.mcr` → категория из самого файла (`category:"…"`), иначе та же памятка;
+    * `.dlu/.dlt/.flt/.dlo/.dlr/.dle/.dla/.gup/.dll/.dlm` → `Customize → Plug-in Manager
+      (или Utilities)`;
+    * `.mzp` → что создал установщик (макросы — Category, плагины — Plug-in Manager).
+    """
+    text = str(name_or_path or "").strip()
+    path = Path(text)
+    suffix = path.suffix.lower()
+    name = path.name
+    if suffix in (".ms", ".mse", ".py"):
+        return (f"{HINT_CUI} → Category «{HINT_CATEGORY}» → {name} "
+                "(наша .mcr-обёртка в usermacros)")
+    if suffix == ".mcr":
+        category = macro_category(content if content is not None else _read_head(path))
+        return f"{HINT_CUI} → Category «{category or HINT_CATEGORY}» → {name}"
+    if suffix in _PLUGIN_HINT_EXTS:
+        return (f"{HINT_PLUGIN_MANAGER}: {name} — плагин (.dlu/.flt — в Utilities, "
+                "если это utility-плагин)")
+    if suffix == ".mzp":
+        return ("что создал установщик: макросы — Customize → Customize User Interface → "
+                "Category, плагины — Customize → Plug-in Manager")
+    return (f"{HINT_PLUGIN_MANAGER} (если плагин) или {HINT_CUI} → "
+            f"Category «{HINT_CATEGORY}»")
+
+
+def _hint_short(name: Any) -> str:
+    """Короткая подсказка «где искать» для плашки: Category AutoDeploy или Plug-in Manager."""
+    suffix = Path(str(name)).suffix.lower()
+    if suffix in (".ms", ".mse", ".py", ".mcr"):
+        return f"{HINT_CUI} → Category {HINT_CATEGORY}"
+    if suffix in _PLUGIN_HINT_EXTS:
+        return "Customize → Plug-in Manager"
+    if suffix == ".mzp":
+        return f"Customize → Category {HINT_CATEGORY} / Plug-in Manager"
+    return f"Customize → Category {HINT_CATEGORY}"
+
+
+def _ms_string(value: Any) -> str:
+    """Строковый литерал MAXScript для плашки (слэши и кавычки экранируются)."""
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
+
+
+def build_notification_script(installed_files: Sequence[Any], timestamp: str = "") -> str:
+    """§32: текст плашки `AutoDeploy_Notification_<ts>.ms` (компилируется в 3ds Max).
+
+    Баг прежней версии — `local installedFiles` на верхнем уровне файла:
+    `Compile error: no local declarations at top level: installedFiles`. Теперь весь код
+    в блоке `( … )`, а `local` объявлены внутри него. Текст короткий: «Установлен:
+    `<имя>` — искать в Customize → Customize User Interface → Category AutoDeploy» (для
+    плагинов — Plug-in Manager), после показа файл удаляет себя.
+    """
+    names = [str(name) for name in (installed_files or []) if str(name or "").strip()]
+    if not names:
+        names = ["(файлы)"]
+    stamp = str(timestamp or "")
+    head = NOTIFICATION_TITLE + (f" Notification {stamp}" if stamp else " Notification")
+    lines: List[str] = [
+        f"-- {head}",
+        "-- 3ds Max Script Manager: плашка после установки (файл удаляет себя сам).",
+        "(",
+        "    local installedFiles = #(" + ", ".join(_ms_string(name) for name in names) + ")",
+        "    local hints = #(" + ", ".join(_ms_string(_hint_short(name)) for name in names) + ")",
+        '    local msg = ""',
+        "    if installedFiles.count == 1 then",
+        "    (",
+        '        msg = "Установлен / обновлён: " + installedFiles[1] + "\\n\\n"',
+        '        msg += "Искать в Max: " + hints[1]',
+        "    )",
+        "    else",
+        "    (",
+        '        msg = "Установлены / обновлены:\\n"',
+        "        for i = 1 to installedFiles.count do",
+        "        (",
+        '            msg += "\\n- " + installedFiles[i] + " — " + hints[i]',
+        "        )",
+        "    )",
+        '    try ( messageBox msg title:"' + NOTIFICATION_TITLE + '" icon:#information ) catch ()',
+        "    -- Файл больше не нужен: удаляем себя после показа",
+        "    try ( deleteFile (getThisScriptFilename()) ) catch ()",
+        ")",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_notification(startup_dir: Any, installed_files: Sequence[Any],
+                       timestamp: str = "") -> Optional[Path]:
+    """§32: записать плашку `AutoDeploy_Notification_<ts>.ms` в `Startup` (None — не вышло)."""
+    folder = Path(str(startup_dir))
+    stamp = str(timestamp or datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{NOTIFICATION_PREFIX}_{stamp}.ms"
+        path.write_text(build_notification_script(installed_files, stamp), encoding="utf-8")
+    except OSError:
+        return None
+    return path
+
+
+# `local` в нулевой колонке — это и есть «top level» (ошибка компиляции MAXScript)
+TOP_LEVEL_LOCAL_RE = re.compile(r"^local\b", re.MULTILINE)
+
+
+def is_broken_notification(text: Any) -> bool:
+    """§32: сломанный `.ms` плашки — `local` верхнего уровня (не компилируется в Max)."""
+    return bool(TOP_LEVEL_LOCAL_RE.search(str(text or "")))
+
+
+def remove_broken_notifications(targets: Sequence[Target] = ()) -> List[Path]:
+    """§32: удалить из `Startup` сломанные плашки `AutoDeploy_Notification*.ms`.
+
+    Трогаются только наши файлы (`AutoDeploy_Notification*.ms`) в папках `Startup`
+    переданных целей — и только те, что не компилируются из-за `local` верхнего уровня
+    (их создала прежняя версия программы). Возвращает список удалённых путей.
+    """
+    removed: List[Path] = []
+    seen = set()
+    for target in targets or ():
+        folder_text = str(getattr(target, "startup", "") or "")
+        if not folder_text:
+            continue
+        folder = Path(folder_text)
+        try:
+            if not folder.is_dir():
+                continue
+            entries = list(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if not entry.is_file():
+                    continue
+                if not entry.name.lower().startswith(NOTIFICATION_PREFIX.lower()):
+                    continue
+                if entry.suffix.lower() != ".ms":
+                    continue
+                key = str(entry).lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                if not is_broken_notification(_read_head(entry, 8192)):
+                    continue
+                entry.unlink()
+                removed.append(entry)
+            except OSError:
+                continue
+    return removed

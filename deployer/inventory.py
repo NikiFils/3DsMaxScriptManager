@@ -370,3 +370,126 @@ def remove_foreign(component: Component, targets: Sequence[Target] = (),
         result.logs.append("ℹ️ Ничего не удалено — файлы не найдены или вне стандартных папок Max")
     return result
 
+
+# --- §32: строки таблицы «Удаление» — фильтры и сортировка ------------------------------
+
+SORT_NAME = "name"
+SORT_KIND = "kind"
+SORT_VERSION = "version"
+SORT_DATE = "date"
+SORT_ORIGIN = "origin"
+SORT_KEYS = (SORT_NAME, SORT_KIND, SORT_VERSION, SORT_DATE, SORT_ORIGIN)
+SORT_LABELS = {
+    SORT_NAME: "имя",
+    SORT_KIND: "тип",
+    SORT_VERSION: "версия 3ds Max",
+    SORT_DATE: "дата",
+    SORT_ORIGIN: "источник",
+}
+
+ORIGIN_OWN = "own"
+ORIGIN_FOREIGN = "foreign"
+ORIGIN_OWN_LABEL = "установлено программой"
+ORIGIN_FOREIGN_LABEL = "вне программы (вручную)"
+
+
+@dataclass(frozen=True)
+class InstalledRow:
+    """§32: строка таблицы «Удаление» — запись реестра программы или найденное сканом «чужое»."""
+
+    name: str
+    kind: str                       # подпись типа для фильтра («скрипт», «плагин»…)
+    kind_display: str               # как показать в таблице («плагин (папка)»)
+    version: str = ""
+    path: str = ""
+    date: str = ""
+    origin: str = ORIGIN_OWN_LABEL  # подпись источника для таблицы
+    origin_key: str = ORIGIN_OWN    # own | foreign
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+
+def installed_rows(registry: Optional[Dict[str, Any]],
+                   targets: Sequence[Target]) -> List[InstalledRow]:
+    """§32: собрать строки «Установленные скрипты»: реестр программы + скан «чужого».
+
+    `meta` — то, что таблица кладёт в `Qt.UserRole`: `{"kind": "registry", "key": …}`
+    для своих записей и `{"kind": "foreign", "component": …}` для найденного сканом.
+    """
+    reg = registry or {}
+    rows: List[InstalledRow] = []
+    for key, entry in reg.items():
+        info = registry_store.normalize_entry(entry)
+        ftype = str(info.get("type", "unknown") or "unknown")
+        rows.append(InstalledRow(
+            name=key.split("|")[0], kind=ftype, kind_display=ftype,
+            version=str(info.get("version", "") or ""), path=str(info.get("path", "") or ""),
+            date=str(info.get("date", "") or ""), origin=ORIGIN_OWN_LABEL,
+            origin_key=ORIGIN_OWN, meta={"kind": "registry", "key": key}))
+    foreign = [c for c in scan_installed(targets, reg) if c.origin != "own"]
+    foreign.sort(key=lambda c: (c.version, c.kind, c.name.lower()))
+    for component in foreign:
+        label = KIND_LABELS.get(component.kind, component.kind)
+        display = label + (" (папка)" if component.is_dir else "")
+        rows.append(InstalledRow(
+            name=component.name, kind=label, kind_display=display,
+            version=component.version or "—", path=str(component.path),
+            date=component.mtime, origin=ORIGIN_FOREIGN_LABEL,
+            origin_key=ORIGIN_FOREIGN,
+            meta={"kind": "foreign", "component": component}))
+    return rows
+
+
+def filter_installed(rows: Sequence[InstalledRow], query: str = "", version: str = "",
+                     origin: str = "", kind: str = "") -> List[InstalledRow]:
+    """§32: фильтр таблицы «Удаление»: поиск (имя/путь), версия Max, своё/чужое, тип."""
+    needle = str(query or "").strip().lower()
+    want_version = str(version or "").strip()
+    want_origin = str(origin or "").strip()
+    want_kind = str(kind or "").strip()
+    result: List[InstalledRow] = []
+    for row in rows:
+        if needle and needle not in row.name.lower() and needle not in row.path.lower():
+            continue
+        if want_version and row.version != want_version:
+            continue
+        if want_origin and row.origin_key != want_origin:
+            continue
+        if want_kind and row.kind != want_kind:
+            continue
+        result.append(row)
+    return result
+
+
+def _row_sort_key(row: InstalledRow, key: str) -> Tuple[str, ...]:
+    """Ключ сортировки строки: главное поле + имя как второй ключ (стабильный порядок)."""
+    if key == SORT_KIND:
+        return (row.kind.lower(), row.name.lower())
+    if key == SORT_VERSION:
+        return (row.version.lower(), row.name.lower())
+    if key == SORT_DATE:
+        return (row.date, row.name.lower())
+    if key == SORT_ORIGIN:
+        return (row.origin_key, row.name.lower())
+    return (row.name.lower(),)
+
+
+def sort_installed(rows: Sequence[InstalledRow], key: str = SORT_NAME) -> List[InstalledRow]:
+    """§32: сортировка таблицы «Удаление» по имени/типу/версии/дате/источнику."""
+    chosen = str(key or SORT_NAME)
+    if chosen not in SORT_KEYS:
+        chosen = SORT_NAME
+    return sorted(rows, key=lambda row: _row_sort_key(row, chosen))
+
+
+def installed_versions(rows: Sequence[InstalledRow]) -> List[str]:
+    """§32: значения фильтра «Версия Max» — годы из строк (новые сверху), затем прочие."""
+    values = {row.version for row in rows if row.version}
+    years = sorted((value for value in values if value.isdigit()), key=int, reverse=True)
+    rest = sorted(value for value in values if not value.isdigit())
+    return years + rest
+
+
+def installed_kinds(rows: Sequence[InstalledRow]) -> List[str]:
+    """§32: значения фильтра «Тип» — подписи типов из строк."""
+    return sorted({row.kind for row in rows if row.kind})
+

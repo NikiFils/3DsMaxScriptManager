@@ -13,13 +13,13 @@ GUI-деплойер скриптов для 3ds Max (Python + PySide6): нах�
 работоспособности, Оценка системы). §29: подсказки (tooltip) с галочкой «Показывать подсказки»,
 ширины колонок мышью и сохраняются (`ui_settings.json`), мост `3dsmax-mcp` в лаунчере
 (статус + «Установить мост»), B34 (макросы/скрипты через мост), CI (`.github\workflows\ci.yml`).
-§31: B35 — полный список макросов (файл-дамп `openLog` + `macros.list()`; `mcp_bridge.list_macros`,
-fallback — `output`); B36 — CI на GitHub зелёный (`PYTHONIOENCODING: utf-8` +
-`sys.stdout.reconfigure`); `.exe` пересобраны, релиз `v1.0` перезалит.
-§30: меню `QMenuBar` убрано (кнопки справа, `F1` — `QAction` окна), шапка в две строки (подсказки +
-«О программе»/«Справка» справа, ниже 6 вкладок на всю ширину), подсказки только по делу, лаунчер —
-короткая строка моста + серое пояснение (`BridgeState.hint`); §28 — 9 снимков, `.exe` пересобраны,
-релиз `v1.0` перезалит. §23–§27 — дословно в `project-map_arch.md` («§29: перенесено …»).
+§32: анализ сцены без `3dsmaxbatch` — закрытая через `MaxFind.exe` + офлайн-разбор `.max`
+(«Used Plug-Ins»), открытая — через мост (`SceneMissingPlugIns` + `pluginManager`), «сцена не та» →
+диалог; плашка `AutoDeploy_Notification` в блоке `( … )` (компилируется) + сломанные из `Startup`
+убираются; «Удаление» — фильтры/сортировка; памятка «где искать в Max» (`where_to_find`).
+§31 — дословно в `project-map_arch.md` («§32: перенесено из §1»).
+§30+§28 — дословно в `project-map_arch.md` («§32: перенесено из §1»).
+§23–§27 — дословно в `project-map_arch.md` («§29: перенесено …»).
 История §1, §8–§23 — `project-map_arch.md` («§1 История проекта»).
 
 ## 2. Точка входа и запуск
@@ -81,8 +81,10 @@ fallback — `output`); B36 — CI на GitHub зелёный (`PYTHONIOENCODING
 15. §27 — дословно в `project-map_arch.md` («§29: перенесено …»).
 16. §29 — дословно в `project-map_arch.md` («§30: перенесено из `project-map.md` §10»).
 17. §30+§28 — дословно в `project-map_arch.md` («§31: перенесено из §10»).
-18. §31: `test\_check31.py` (удалён) — **35/35**: B35 (код дампа, полный список
-    1200 строк, fallback ×3, `BridgeUnavailable`, ошибка MAXScript; живой мост —
-    1946 макросов, `truncated=False`, дамп удалён, старый путь 221 строка); B36
-    (`ci.yml`: `PYTHONIOENCODING`, `reconfigure` ×2, YAML, оба шага под cp1252 — rc 0,
-    без `reconfigure` — `UnicodeEncodeError`). Подробности — `requirements-audit.md` §5.31.
+18. §31 — дословно в `project-map_arch.md` («§32: перенесено из §10»).
+19. §32: `test\_check32.py` (удалён) — **138/138**: офлайн-разбор `.max` (реальная сцена —
+    44 плагина, узлов 31; подмена MaxFind.exe), «MaxFind не найден», мост (подмена:
+    `SceneMissingPlugIns` + `pluginManager`, `analyze_open_scene`, «сцена не та»), нормализация
+    пути ×6, плашка (`local` не сверху, удаление сломанной), фильтры/сортировка «Удаления»
+    (ядро + offscreen), памятка по типам, регресс (6 вкладок, install/uninstall, справка).
+    Подробности — `requirements-audit.md` §5.32.

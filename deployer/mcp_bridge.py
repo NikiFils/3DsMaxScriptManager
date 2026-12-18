@@ -24,7 +24,8 @@ MCP-сервер (`python -m maxmcp`, stdio JSON-RPC) программе **не 
 * `bridge_status` — доступен ли мост, версия Max, сцена, число объектов (`probe`);
 * `execute_maxscript` — выполнить MAXScript и получить вывод (`execute_maxscript`);
 * `list_max_classes` — классы, которые видит Max (плагины/скрипты — `list_max_classes`);
-* `does_class_exist`, `list_scene_classes` — проверка класса и классы сцены.
+* `does_class_exist`, `list_scene_classes` — проверка класса и классы сцены;
+* `macros.list()` — список макросов запущенного Max (§29, B34: `list_macros`).
 
 Ничего не бросается наружу без нужды: `probe()` не бросает никогда (недоступный мост —
 это `BridgeInfo(available=False)`), `call()` бросает `BridgeError`/`BridgeUnavailable`.
@@ -33,10 +34,11 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import socket
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # --- Параметры подключения по умолчанию (совпадают с maxmcp/config.py) --------------------
 BRIDGE_NAME = "3dsmax-mcp"
@@ -320,4 +322,107 @@ def bridge_commands(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
     if not isinstance(result, dict):
         return []
     return [str(item) for item in (result.get("commands") or [])]
+
+
+# --- Макросы запущенного Max (§29, B34) ----------------------------------------------------
+# MAXScript-интерфейс `macroScripts` в Max 2024 не определён (`unknown property`), а
+# `macros.list()` печатает все макросы в Listener — и вывод `print`/`format` мост
+# возвращает в поле `output` ответа `execute_maxscript`. Строка вывода (проверено
+# 18.12.2026, Max 2024): 26000 "tyFlow" "tyFlow" "tyFlow" "C:\...\tyFlow-tyFlow.mcr" "(null)" 0
+# (id, имя макроса, категория, …, файл-источник, …). Большой вывод мост обрезает
+# (`...(truncated)` и недописанная последняя строка) — такие строки отбрасываются,
+# а список помечается `truncated=True`: «не нашли» в обрезанном списке — не доказательство.
+MACRO_LIST_CODE = "macros.list()"
+MACRO_LIST_TIMEOUT = 25.0          # секунд: macros.list() на большой сборке Max небыстрый
+_TRUNCATED_MARKER = "truncated"
+_MACRO_LINE_RE = re.compile(
+    r'^\s*(\d+)\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+(\d+)\s*$')
+
+
+@dataclass(frozen=True)
+class MacroInfo:
+    """Один макрос из `macros.list()`: имя, категория и файл-источник."""
+
+    name: str
+    category: str = ""
+    path: str = ""
+    macro_id: int = 0
+
+
+def _norm_path(text: Any) -> str:
+    """Путь для сравнения: без лишних пробелов и слэшей, в нижнем регистре."""
+    return str(text or "").strip().replace("/", "\\").lower()
+
+
+@dataclass(frozen=True)
+class MacroList:
+    """Результат `macros.list()`: найденные макросы и признаки неполноты."""
+
+    items: Tuple[MacroInfo, ...] = ()
+    truncated: bool = False
+    error: str = ""
+
+    def names(self) -> List[str]:
+        """Имена макросов (в нижнем регистре, без повторов)."""
+        out: List[str] = []
+        for macro in self.items:
+            key = macro.name.lower()
+            if key and key not in out:
+                out.append(key)
+        return out
+
+    def find(self, paths: Sequence[Any] = (), names: Sequence[Any] = ()) -> Optional[MacroInfo]:
+        """Найти макрос по файлу-источнику (точное совпадение пути), затем по имени."""
+        wanted_paths = {_norm_path(path) for path in paths if str(path or "").strip()}
+        if wanted_paths:
+            for macro in self.items:
+                if _norm_path(macro.path) in wanted_paths:
+                    return macro
+        wanted_names = {str(name or "").strip().lower() for name in names} - {""}
+        if wanted_names:
+            for macro in self.items:
+                if macro.name.lower() in wanted_names:
+                    return macro
+        return None
+
+
+def parse_macros(text: Any) -> MacroList:
+    """Разобрать вывод `macros.list()` в `MacroList` (обрезанные строки отбрасываются)."""
+    items: List[MacroInfo] = []
+    seen = set()
+    truncated = False
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _MACRO_LINE_RE.match(line)
+        if not match:
+            # недочитанная строка (мост обрезал вывод) или служебная пометка моста
+            if line[:1].isdigit() or _TRUNCATED_MARKER in line.lower():
+                truncated = True
+            continue
+        macro_id, name, category, _extra, path, _tooltip, _flag = match.groups()
+        key = (name.lower(), _norm_path(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(MacroInfo(name=name, category=category, path=path,
+                               macro_id=int(macro_id)))
+    return MacroList(items=tuple(items), truncated=truncated)
+
+
+def list_macros(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
+                timeout: float = MACRO_LIST_TIMEOUT) -> MacroList:
+    """Список макросов запущенного Max (`macros.list()` через `execute_maxscript`).
+
+    Ошибка MAXScript (`success=False`) → пустой `MacroList` с текстом в `error`;
+    недоступный мост → `BridgeUnavailable`/`BridgeError` (как у остальных команд).
+    """
+    result = execute_maxscript(MACRO_LIST_CODE, read_only=True,
+                               host=host, port=port, timeout=timeout)
+    if isinstance(result, dict) and result.get("success") is False:
+        message = str(result.get("message") or "")
+        return MacroList(error=message or "macros.list() не выполнился")
+    return parse_macros(maxscript_output(result))
+
 

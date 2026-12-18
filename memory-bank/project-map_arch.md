@@ -452,3 +452,40 @@ old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — 
 | `build.bat` (§16) | двойной клик → `py -3 build_exe.py` (аргументы пробрасываются; ASCII-only) | Cline (по задаче) |
 | `launcher.pyw` (§18) | лаунчер tkinter (только stdlib): Python >= 3.15, пакеты из `requirements.txt` («Проверить снова» / «Установить недостающее» / «Запустить»), «О программе»/«Справка» (F1), CLI `--check/--install/--version/--help`, лог `logs\launcher.log`; §19 — пакеты опрашиваются в найденном Python (`collect_for_python`); §24 — About/Help в шапке справа, заголовок без версии, «Запустить …» (`run_hint`) disabled без Python/пакетов; подробности — `project-map_arch.md` §4 | Cline (по задаче) |
 
+## §29: перенесено из `project-map.md` §1 и §10 (лимит 12 КБ, дословно)
+
+§23 — плагины `.dlo/.dlr/.dle/.dla/.gup` → `DluInstaller`, скриншоты
+`screenshots\` (9 PNG), набор `tools\`. §24 — кнопки «О программе»/«Справка» сверху справа,
+`InfoDialog` с двумя вкладками; лаунчер: About/Help справа, название без версии,
+`_screenshots\` → `tools\`. §25 — `.py` → `scripts` + `.mcr`-обёртка `python.ExecuteFile` в
+`usermacros` (B27; аудит — `requirements-audit.md` §5.25). §26 — скриншоты пересняты без
+палева (9 PNG), `.exe` пересобраны, релиз `v1.0` перезалит, шаблон лаунчера — `стартовый
+пакет на изучение\стартовый лаунчер\`. §27 — живая проверка `.py` в Max 2024 (B33: работает) +
+мост `3dsmax-mcp` в программе (`mcp_bridge.py`, TCP 127.0.0.1:8765; `health_check` и
+`scene_analysis` спрашивают запущенный Max; `3dsmaxbatch`/лог — fallback).
+
+15. §27: `test\_check27.py` (удалён) — **82/82**: протокол моста (`FakeBridge`/мёртвый порт),
+   `probe`/`execute_maxscript`/`list_max_classes`/`bridge_commands`; `health_check` — плагин
+   через мост «загружен» (класс `VRayMtl`), без моста — лог, скрипт — «визуальная»;
+   `scene_analysis` — открытая сцена через мост (без `3dsmaxbatch`), иначе `no_batch` (fallback);
+   `.py/.ms` install/uninstall; живой мост (Max 2024, 26.1 ENU, 373 команды); UI offscreen —
+   6 вкладок, статус с мостом, анализ сцены. Живьём B33: `.py` → `scripts`,
+   `<имя>_py.mcr` → `usermacros`, `fileIn` + `macros.run "AutoDeploy" …` → `python.ExecuteFile`
+   выполнил скрипт; путь с кириллицей — работает. Подробности — `requirements-audit.md` §5.27.
+
+## §29: перенесено из `project-map.md` §4 и §10 (лимит 12 КБ, дословно)
+
+| `deployer\system_estimate.py` | §13 (B20): оценка системы без Qt — `collect_system`, `estimate_for_max`, `estimate_for_scene`, отчёты; справочник — `system_requirements.json` (в `.exe` — `_MEIPASS`, §16); подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `system_requirements.json` | §13/§20: справочник требований Autodesk (2014–2027; `документация`/`оценка`), подробности — `project-map_arch.md` §4 | Cline (по задаче) |
+| `tools\`, `screenshots\` (§23, §24, §26) | набор скриншотов `tools\` (Win32 `PrintWindow`), правила `.clinerules\screenshots.md`; 9 снимков §26 (`01_main_window` … `09_launcher`; данные вымышленные `C:\TestMax\...`) | Cline (по задаче) |
+| `GitHub\icon\icon.ico` (§20) | PNG→ICO (§18, Pillow) из `GitHub\icon\*.png`; единственное место иконки — оба `.exe` и окно лаунчера; в корне `icon.ico` нет; в git через исключение `.gitignore` | Cline (по задаче) |
+| `.clinerules\workflow.md` | правила Cline (+ раздел «Архив `old\` — только чтение») | Cline |
+| `templates\` | 5 образцов (`app_meta`, `about`, `help`, `cli_output` + README) | не правятся |
+| `стартовый пакет на изучение\`, `memory-bank\starter-kit-audit.md` | §15: наборы/образцы (только чтение) и аудит стартового пакета — дословно в `project-map_arch.md` §4 | никто / Cline |
+
+1. `py -3 main.pyw` → UAC и окно «3ds Max Script Manager (Администратор)»; в списке — все
+   версии Max (2014, 2022, 2024); меню «Справка» → «Справка» (`F1`) и «О программе».
+2. `git status --short` — пусто; `git log --oneline` — коммиты §3–§14. SHA-256 4 файлов
+   `test\_скрипты на тест\` — как в `project-map_arch.md` §6; `old\` — как в §5.
+
+§23 (B28): `DluInstaller.EXTENSIONS` = `.dlu/.dlt/.flt/.dlo/.dlr/.dle/.dla/.gup`, `compat.PLUGIN_EXTS` и `inventory.FIND_NAME_EXTS` дополнены; §25 (B27): `PyInstallerFile` — `.py` в `scripts` + `.mcr`-обёртка `python.ExecuteFile` в `usermacros`; §27 (B01): `health_check` — мост `3dsmax-mcp` (`bridge_check` по классам Max, fallback на лог), `scene_analysis` — открытая сцена через мост `analyze_open_scene_via_bridge`; 

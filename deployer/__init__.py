@@ -21,4 +21,5 @@
     scene_analysis    — анализ сцены .max (3dsmaxbatch.exe + MAXScript-зонд)
     single_instance   — защита от второго экземпляра (именованный мьютекс)
     system_estimate   — оценка системы и сцены; справочник — `system_requirements.json`
+    ui_settings       — §29: настройки интерфейса (подсказки, ширины колонок) — `ui_settings.json`
 """

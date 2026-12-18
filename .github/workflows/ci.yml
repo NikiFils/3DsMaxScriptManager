@@ -1,0 +1,91 @@
+name: CI
+
+# §29: быстрая проверка на каждый push/PR — синтаксис (ast) и импорт ядра без Qt.
+# Тесты и сборка .exe сюда не входят: папка test\ в репозиторий не коммитится,
+# PyInstaller на CI не запускается. Секретов и внешних сервисов нет.
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Синтаксис (ast)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Разбор всех .py и .pyw (ast)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import ast
+          import pathlib
+          import sys
+
+          SKIP = {"old", "test", "OUT", "build", "dist", "screenshots"}
+          files = []
+          for pattern in ("*.py", "*.pyw"):
+              for path in pathlib.Path(".").rglob(pattern):
+                  if path.parts and path.parts[0] in SKIP:
+                      continue
+                  files.append(path)
+          bad = []
+          for path in sorted(files):
+              try:
+                  ast.parse(path.read_text(encoding="utf-8", errors="replace"),
+                            filename=str(path))
+              except SyntaxError as error:
+                  bad.append(f"{path}: {error}")
+          print(f"Проверено файлов: {len(files)}")
+          for line in bad:
+              print("ОШИБКА:", line)
+          sys.exit(1 if bad else 0)
+          PY
+
+  imports:
+    name: Импорт ядра (без Qt)
+    runs-on: windows-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Импорт app_meta и модулей deployer
+        shell: bash
+        run: |
+          python - <<'PY'
+          import importlib
+          import pathlib
+          import sys
+
+          sys.path.insert(0, ".")
+          modules = ["app_meta"]
+          for path in sorted(pathlib.Path("deployer").glob("*.py")):
+              if path.stem != "__init__":
+                  modules.append(f"deployer.{path.stem}")
+          failed = []
+          for name in modules:
+              try:
+                  importlib.import_module(name)
+              except Exception as error:          # noqa: BLE001 - показываем все сбои
+                  failed.append(f"{name}: {error!r}")
+          print(f"Импортировано модулей: {len(modules) - len(failed)} из {len(modules)}")
+          for line in failed:
+              print("ОШИБКА:", line)
+          sys.exit(1 if failed else 0)
+          PY

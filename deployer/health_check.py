@@ -34,6 +34,12 @@
 `BridgeInfo`, а `check_item` для плагинов спрашивает у Max список его классов
 (`list_max_classes` — плагин регистрирует классы; класс найден → «загружен»). Моста нет —
 прежнее поведение (лог / «файлы на месте») и пометка «мост 3dsmax-mcp: недоступен».
+
+§29 (B34): макросы и скрипты проверяются по списку макросов запущенного Max
+(`macros.list()` через мост — `mcp_bridge.list_macros`): макрос найден (по файлу-источнику
+или по имени, у `.py` — по обёртке `<имя>_py`) → статус «загружен» с пометкой «виден в
+3ds Max». Не нашли / мост недоступен / список макросов обрезан — прежнее поведение
+(визуальная проверка, лог).
 """
 from __future__ import annotations
 
@@ -100,6 +106,13 @@ ERROR_MARKERS: Tuple[str, ...] = ("error", "failed", "cannot", "can't", "unable"
 # Скрипты из `scripts` и макросы Max классы не регистрируют — для них мост даёт только
 # «Max отвечает» (список классов их не подтверждает).
 BRIDGE_KINDS: Tuple[str, ...] = ("plugin", "plugins", "package")
+# §29 (B34): виды, которые ищутся в списке макросов запущенного Max (`macros.list()`).
+# `macro`/`macroscripts`/`usermacros` — сам макрос, `script`/`scripts` — скрипт (у `.py`
+# в Max регистрируется обёртка `<имя>_py.mcr`), `mzp` — архив, распакованные макросы.
+MACRO_KINDS: Tuple[str, ...] = ("macro", "macroscripts", "usermacros",
+                                "script", "scripts", "mzp")
+# Ключ кэша списка макросов в `CheckContext.bridge_cache`
+_MACROS_CACHE_KEY = "__macros__"
 # Слова, которые ничего не говорят о классе плагина: расширения и общие слова
 # (у Max есть классы `Scene`, `Box`, `Material`… — совпадение по такому слову ничего
 # не доказывает: `Scene Converter` ≠ «загружен» из-за класса `Scene`).
@@ -544,11 +557,93 @@ def bridge_check(item: CheckItem, context: CheckContext) -> Optional[CheckResult
     return None
 
 
+def _bridge_macros(context: CheckContext) -> Optional[mcp_bridge.MacroList]:
+    """§29 (B34): список макросов запущенного Max через мост (кэш в контексте; ошибка → None)."""
+    bridge = context.bridge
+    if not bridge or not getattr(bridge, "available", False):
+        return None
+    cache = context.bridge_cache
+    if _MACROS_CACHE_KEY in cache:
+        return cache[_MACROS_CACHE_KEY]
+    kwargs: Dict[str, Any] = {"timeout": mcp_bridge.MACRO_LIST_TIMEOUT}
+    host = getattr(bridge, "host", None)
+    port = getattr(bridge, "port", None)
+    if host:
+        kwargs["host"] = host
+    if port:
+        kwargs["port"] = int(port)
+    try:
+        macros: Optional[mcp_bridge.MacroList] = mcp_bridge.list_macros(**kwargs)
+    except Exception:                                   # мост отвалился — прежняя логика
+        macros = None
+    cache[_MACROS_CACHE_KEY] = macros
+    return macros
+
+
+def _macro_keys(item: CheckItem) -> Tuple[List[str], List[str]]:
+    """§29 (B34): пути и имена, по которым компонент ищется в списке макросов Max.
+
+    Имена: имя компонента, имя и основа имени каждого пути; для `.py` — ещё и
+    `<основа>_py` (в Max у Python-скрипта обёртка-макрос с таким именем, §25/B27).
+    """
+    paths: List[str] = []
+    names: List[str] = []
+
+    def add(value: Any) -> None:
+        text = str(value or "").strip()
+        if not text:
+            return
+        lowered = text.lower()
+        if lowered not in names:
+            names.append(lowered)
+        stem = Path(lowered).stem if "." in lowered else lowered
+        if stem != lowered and stem not in names:
+            names.append(stem)
+        if lowered.endswith(".py") and f"{stem}_py" not in names:
+            names.append(f"{stem}_py")
+
+    add(item.name)
+    for path in item.paths:
+        text = str(path or "").strip()
+        if not text or text in paths:
+            continue
+        paths.append(text)
+        add(Path(text).name)
+        add(Path(text).stem)
+        if Path(text).suffix.lower() == ".py":
+            add(f"{Path(text).stem}_py")
+    return paths, names
+
+
+def bridge_macro_check(item: CheckItem, context: CheckContext) -> Optional[CheckResult]:
+    """§29 (B34): видит ли запущенный Max макрос/скрипт (`macros.list()` через мост).
+
+    Макрос ищется по файлу-источнику (точный путь) и по имени (у `.py` — обёртка
+    `<имя>_py`). Найден → «загружен» с пометкой «виден в 3ds Max». Не нашли, мост
+    недоступен или список макросов обрезан — `None` (дальше решает прежняя проверка:
+    лог / «нужна визуальная проверка»).
+    """
+    if not context.bridge_available or item.kind not in MACRO_KINDS:
+        return None
+    macros = _bridge_macros(context)
+    if macros is None or not macros.items:
+        return None
+    paths, names = _macro_keys(item)
+    found = macros.find(paths=paths, names=names)
+    if found is None:
+        return None
+    category = f", категория «{found.category}»" if found.category else ""
+    return CheckResult(item, STATUS_LOADED,
+                       f"макрос виден в 3ds Max: «{found.name}»{category} "
+                       f"(мост {mcp_bridge.BRIDGE_NAME})")
+
+
 def check_item(item: CheckItem, context: CheckContext) -> CheckResult:
     """Проверить один компонент: файлы на диске → Max (мост/лог) → статус.
 
     §27: если мост `3dsmax-mcp` отвечает, плагины проверяются через него (классы Max);
-    остальное — как раньше по логу Max.
+    остальное — как раньше по логу Max. §29 (B34): макросы и скрипты — по списку
+    макросов запущенного Max (`macros.list()` через мост).
     """
     if not item.paths:
         return CheckResult(item, STATUS_VISUAL,
@@ -565,6 +660,9 @@ def check_item(item: CheckItem, context: CheckContext) -> CheckResult:
     via_bridge = bridge_check(item, context)          # §27: спросить Max через мост
     if via_bridge is not None:
         return via_bridge
+    via_macros = bridge_macro_check(item, context)    # §29 (B34): макросы и скрипты
+    if via_macros is not None:
+        return via_macros
     if not context.log_text:
         return CheckResult(item, STATUS_VISUAL,
                            "лог Max не найден — проверьте в 3ds Max вручную")

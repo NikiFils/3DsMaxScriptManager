@@ -1096,3 +1096,79 @@ D: 174.9/465.8 ГБ, E: 432.3/1862.9 ГБ. Вердикты: 2024 — потян
   install/uninstall, живой мост, UI offscreen: 6 вкладок, «загружен» через мост, анализ сцены,
   журнал); реальные 17 пакетов с живым мостом — CivilView распознан («CivilView_Pipe»),
   «Scene Converter» — нет. Временные файлы и тестовые скрипты удалены.
+
+## 5.29. §29 (18.12.2026) — B34 (макросы/скрипты через мост), мост в лаунчере, подсказки, колонки, CI
+
+### B34 — как узнать у запущенного Max список макросов/скриптов
+
+Живьём (Max 2024 / 26.1 ENU, мост `3dsmax-mcp`, 373 команды) проверено:
+
+* `macroScripts` — MAXScript-интерфейса с таким именем в Max 2024 **нет** (`unknown property`),
+  `macros.getNum()` не работает; у `macros` только `new/load/run/list/edit`;
+* команды моста с `macro`/`script` в имени — только `execute_maxscript` (`bridge_commands`);
+* `execute_maxscript("macros.list()")` → `output` (мост отдаёт `print`/`format`-вывод):
+  строки вида `26000 "tyFlow" "tyFlow" "tyFlow" "C:\…\usermacros\tyFlow-tyFlow.mcr" "(null)" 0`
+  (id, имя макроса, категория, …, файл-источник, …); вывод больше ~32 КБ мост обрезает
+  (`...(truncated)` + недописанная последняя строка);
+* `getDir` в Max 2024 принимает один аргумент (`getDir #userScripts`), папка моста —
+  `%LOCALAPPDATA%\Autodesk\3dsMax\<год> - 64bit\<локаль>\scripts\3dsmax-mcp\mcp_*.ms`.
+
+Варианты (не ограничиваясь списком):
+
+| № | Вариант | Плюсы | Минусы | Итог |
+|---|---|---|---|---|
+| A | `macros.list()` через `execute_maxscript`, разбор `output` | работает в Max 2024 без правок моста; даёт имя, категорию и файл-источник | вывод обрезается мостом ~32 КБ; парсер зависит от формата строки | **выбран** |
+| B | MAXScript-интерфейс `macroScripts`/`macros.getNum()` | был бы точным списком | в Max 2024 не существует (`unknown property`) — неприменимо | отклонён (проверено живьём) |
+| C | Скан папок `usermacros`/`macroScripts` на диске (как `inventory`) | файлы всегда под рукой, без моста | это «файлы на месте», а не «виден в Max»; уже есть в проверке | отклонён (не решает задачу) |
+| D | Свой MAXScript-зонд, читающий Listener через `windows`/UIA | полный список | хрупко, лезет в чужое окно, ломается от локали/версии | отклонён |
+| E | Новая команда моста `list_macros` (правка внешнего пакета vino3dx) | чистый API | вне нашего кода: чужой репозиторий, ждать обновления | отложен (B35) |
+| F | Только `fileIn`/`macros.run` по кандидатам | точно «виден» | выполняет чужой код в сцене пользователя — недопустимо | отклонён |
+
+**Реализация (A, минимальная):** `deployer\mcp_bridge.py` — `MACRO_LIST_CODE = "macros.list()"`,
+`parse_macros(text)` → `MacroList(items, truncated, error)` (`MacroInfo`: имя, категория, путь,
+id; обрезанные строки и `...(truncated)` отбрасываются, список помечается `truncated`),
+`list_macros(host, port, timeout)`; `MacroList.find(paths, names)` — сначала точное совпадение
+пути файла-источника, потом имени. `deployer\health_check.py` — `MACRO_KINDS = (macro,
+macroscripts, usermacros, script, scripts, mzp)`, `bridge_macro_check(item, context)` в
+`check_item` после `bridge_check`: найден → `STATUS_LOADED` «макрос виден в 3ds Max: «Имя»
+(категория …) (мост 3dsmax-mcp)»; не нашли / мост недоступен / список пуст → `None` (прежняя
+логика: лог / «нужна визуальная проверка»). Имена для поиска: имя компонента, имя и основа
+каждого пути, для `.py` — ещё `<основа>_py` (в Max у Python-скрипта обёртка-макрос, §25/B27).
+Список макросов кэшируется в `CheckContext.bridge_cache["__macros__"]` (один запрос на проверку).
+**Остаток (B35):** обрезка ~32 КБ — «не нашли» в обрезанном списке не считается доказательством
+отсутствия (статус не меняется), полный список — только если мост отдаст его сам.
+
+### Остальные решения §29
+
+* **Мост в лаунчере.** Лаунчер — только stdlib + tkinter, поэтому свой мини-клиент:
+  `probe_bridge` (одна строка JSON `bridge_status`, таймаут 1.5 с, не бросает), `BridgeState.label`
+  (доступен / установлен, но Max не отвечает / не установлен), `bridge_installed()` (папка
+  `3dsmax-mcp` с `mcp_*.ms` в `scripts` профиля пользователя), `max_running()` (`tasklist
+  /FI "IMAGENAME eq 3dsmax.exe"`, запасной путь — `psutil`, если есть). Команда установки —
+  официальный установщик vino3dx: `powershell -NoProfile -ExecutionPolicy Bypass -Command
+  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; irm <install.ps1> | iex"` — без `--client`/`--yes`
+  (установщик сам находит Max и программы: работает на любом ПК). Перед установкой: `max_running()`
+  → предупреждение «Закройте 3ds Max», без запуска; подтверждение показывает команду; вывод
+  установки идёт в журнал окна и `launcher.log`; после — «перезапустите 3ds Max». Альтернативы:
+  `python scripts/install.py --client cline --yes` (отклонён — привязка к клиенту), свой установщик
+  (отклонён — дублирование чужого). Реальная установка в задаче не запускалась.
+* **Подсказки.** Программа: тексты через `setToolTip` + `TAB_TOOLTIPS`, галочка «Показывать
+  подсказки» слева от «О программе»/«Справка», выключение — `TooltipFilter` на `QApplication`
+  (съедает `QEvent.ToolTip`; тексты и вёрстка не меняются). Альтернатива — пересобирать тексты и
+  чистить tooltip у всех виджетов/строк таблиц (отклонена: строки таблиц теряют подсказки до
+  следующего обновления). Лаунчер: свой `WidgetTooltip` (задержка 450 мс, `<Enter>/<Leave>`).
+  Настройка — `deployer\ui_settings.py` → `<каталог данных>\ui_settings.json` (ключ `tooltips`),
+  лаунчер читает/пишет тот же файл сам (без пакета `deployer\`, чтобы работать в `.exe`).
+* **Колонки.** `configure_table_columns` + `ColumnKeeper`: `QHeaderView.Interactive` +
+  `stretchLastSection(True)` + `setMinimumSectionSize(40)`, ширины по умолчанию — `DEFAULT_COLUMN_WIDTHS`,
+  сохранение — `ui_settings.set_column_widths` через `QTimer` 400 мс после `sectionResized` и при
+  закрытии окна; лаунчер — ширины `Treeview` (`launcher_packages`) после `<ButtonRelease-1>`/закрытия.
+  Прокрутка по пикселям и `QSizePolicy.Expanding` (§20) не менялись.
+* **CI.** `.github\workflows\ci.yml`: `syntax` (ubuntu, `ast.parse` всех `.py`/`.pyw` без
+  `old/`, `test/`, `OUT/`, `build/`, `dist/`, `screenshots/`) и `imports` (windows-latest — `winreg`
+  в `environment_scan`/`max_detect`, поэтому Windows; `shell: bash` для heredoc). Без тестов
+  (`test\` не в git), без сборки, без `pip`, без секретов. Проверено локально: YAML разбирается,
+  оба встроенных питон-шага компилируются (тест §29).
+
+**Проверено:** `test\_check29.py` — **130/130** (см. `project-map.md` §10 п. 16); живой мост Max
+2024: `list_macros()` вернул список макросов (в т.ч. из `usermacros`); временные файлы удалены.

@@ -18,7 +18,15 @@ PySide6 ей не нужен — она сама проверяет, есть л
   * «Проверить снова» — перепроверка; «Запустить» — `3Ds_Max_Script_Manager.exe`
     рядом с лаунчером (если собран), иначе `main.pyw` через найденный Python
     3.15+; права администратора лаунчер не просит — программа сама вызывает UAC;
-  * «О программе» и «Справка» (F1) — название, версия и автор из `app_meta.py`.
+  * «О программе» и «Справка» (F1) — название, версия и автор из `app_meta.py`;
+  * §29: строка-статус моста `3dsmax-mcp` (доступен / установлен, но Max не запущен /
+    не установлен) и кнопка «Установить мост» — официальный установщик vino3dx
+    (`install.ps1`; сам находит 3ds Max и программы — без привязки к конкретному
+    клиенту), с предупреждением «закройте 3ds Max»; лог — в журнал окна и файл;
+  * §29: подсказки (tooltip) при наведении мыши — отключаются галочкой
+    «Показывать подсказки» слева от «О программе»/«Справка»; настройка — в
+    `ui_settings.json` (тот же файл, что у программы);
+  * §29: ширины колонок таблицы запоминаются (тянуть мышью).
 
 Пути — от самой программы (`__file__` в исходниках, папка `.exe` в сборке),
 диск не зашит: на другом компьютере работает так же.
@@ -40,13 +48,14 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 from dataclasses import dataclass
 from importlib import metadata as importlib_metadata
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 
 # ------------------------------------------------------------------ пути ----
@@ -134,6 +143,27 @@ DATA_DIR_NAME = "AutoDeploy"
 LOGS_SUBDIR = "logs"
 LOG_NAME = "launcher.log"
 
+# --- §29: настройки интерфейса (тот же файл, что у программы: deployer\\ui_settings.py) ---
+SETTINGS_NAME = "ui_settings.json"
+KEY_TOOLTIPS = "tooltips"
+KEY_COLUMNS = "columns"
+DEFAULT_TOOLTIPS = True
+TABLE_KEY = "launcher_packages"               # имя таблицы лаунчера в ui_settings.json
+MAX_WIDTH = 4000
+
+# --- §29 A01: мост 3dsmax-mcp (vino3dx) ---
+BRIDGE_NAME = "3dsmax-mcp"
+BRIDGE_HOST = "127.0.0.1"
+BRIDGE_PORT = 8765
+BRIDGE_TIMEOUT = 1.5                          # секунд на `bridge_status`
+BRIDGE_DIR_NAME = "3dsmax-mcp"                # папка моста в scripts 3ds Max
+BRIDGE_INSTALL_URL = ("https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/"
+                      "main/scripts/install.ps1")
+
+# --- §29 A02: подсказки (tooltip) ---
+TOOLTIP_DELAY_MS = 450
+TOOLTIP_STATE = {"enabled": DEFAULT_TOOLTIPS}   # выключается галочкой «Показывать подсказки»
+
 # Клавиши окна (см. справку)
 HELP_KEY = "<F1>"
 CLOSE_KEY = "<Escape>"
@@ -183,6 +213,362 @@ def say(text: str) -> None:
     log_line(text)
 
 
+# ---------------------------------------- настройки интерфейса (§29 A02/D01) ----
+# Тот же файл и те же ключи, что у программы (`deployer\ui_settings.py`): лаунчер
+# работает без пакета `deployer\` (только stdlib + tkinter), поэтому читает и пишет
+# `ui_settings.json` сам. Формат: {"tooltips": true, "columns": {"<таблица>": [ширины]}}.
+def settings_path() -> Path:
+    """Файл настроек интерфейса: `<каталог данных>\\ui_settings.json`."""
+    return data_dir() / SETTINGS_NAME
+
+
+def load_settings() -> Dict[str, object]:
+    """Настройки интерфейса из файла (нет файла / битый JSON — пустой словарь)."""
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(data: Dict[str, object]) -> bool:
+    """Записать настройки интерфейса целиком (ошибка записи — False)."""
+    try:
+        path = settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def tooltips_enabled() -> bool:
+    """Показывать подсказки? По умолчанию — да."""
+    value = load_settings().get(KEY_TOOLTIPS, DEFAULT_TOOLTIPS)
+    return bool(value) if isinstance(value, (bool, int)) else DEFAULT_TOOLTIPS
+
+
+def set_tooltips_enabled(enabled: bool) -> bool:
+    """Запомнить «Показывать подсказки» (остальные ключи файла сохраняются)."""
+    data = load_settings()
+    data[KEY_TOOLTIPS] = bool(enabled)
+    return save_settings(data)
+
+
+def _normalize_widths(widths: object) -> List[int]:
+    """Ширины колонок → целые в разумных пределах (0 — «не задано»)."""
+    out: List[int] = []
+    if not isinstance(widths, (list, tuple)):
+        return out
+    for value in widths:
+        try:
+            width = int(value)
+        except (TypeError, ValueError):
+            width = 0
+        out.append(width if 0 < width <= MAX_WIDTH else 0)
+    return out
+
+
+def column_widths(key: str = TABLE_KEY) -> List[int]:
+    """Сохранённые ширины колонок таблицы `key` (пусто — значения по умолчанию)."""
+    columns = load_settings().get(KEY_COLUMNS)
+    if not isinstance(columns, dict):
+        return []
+    return _normalize_widths(columns.get(str(key)))
+
+
+def set_column_widths(widths: Sequence[int], key: str = TABLE_KEY) -> bool:
+    """Запомнить ширины колонок таблицы `key` (остальные ключи не трогаются)."""
+    data = load_settings()
+    columns = data.get(KEY_COLUMNS)
+    if not isinstance(columns, dict):
+        columns = {}
+    columns[str(key)] = _normalize_widths(list(widths))
+    data[KEY_COLUMNS] = columns
+    return save_settings(data)
+
+
+# ------------------------------------------------ подсказки (tooltip) (§29 A02) ----
+class WidgetTooltip:
+    """Всплывающая подсказка для виджета tkinter: задержка, показ, скрытие.
+
+    Показывается, только если подсказки включены (`TOOLTIP_STATE["enabled"]` —
+    галочка «Показывать подсказки»), поэтому выключенные подсказки не мешают.
+    """
+
+    def __init__(self, widget, text: str, delay: int = TOOLTIP_DELAY_MS):
+        self.widget = widget
+        self.text = str(text or "")
+        self.delay = int(delay)
+        self._after_id = None
+        self._tip = None
+        for event, handler in (("<Enter>", self.schedule), ("<Leave>", self.hide),
+                               ("<ButtonPress>", self.hide), ("<Destroy>", self.hide)):
+            try:
+                widget.bind(event, handler, add="+")
+            except Exception:
+                pass
+
+    def schedule(self, _event=None) -> None:
+        """Запланировать показ подсказки (если они включены)."""
+        self.cancel()
+        if not TOOLTIP_STATE["enabled"] or not self.text:
+            return
+        try:
+            self._after_id = self.widget.after(self.delay, self.show)
+        except Exception:
+            self._after_id = None
+
+    def cancel(self) -> None:
+        """Отменить запланированный показ."""
+        if self._after_id is not None:
+            try:
+                self.widget.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+
+    def show(self) -> None:
+        """Показать подсказку (под окном виджета). Выключено — ничего не делает."""
+        self._after_id = None
+        if not TOOLTIP_STATE["enabled"] or not self.text or self._tip is not None:
+            return
+        try:
+            import tkinter as tk
+            x = self.widget.winfo_rootx() + 16
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 8
+            tip = tk.Toplevel(self.widget)
+            tip.wm_overrideredirect(True)
+            tip.wm_geometry(f"+{x}+{y}")
+            tk.Label(tip, text=self.text, justify="left", background="#ffffe0",
+                     relief="solid", borderwidth=1, wraplength=420,
+                     padx=6, pady=3).pack()
+            self._tip = tip
+        except Exception:
+            self._tip = None
+
+    def hide(self, _event=None) -> None:
+        """Скрыть подсказку и отменить показ."""
+        self.cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except Exception:
+                pass
+            self._tip = None
+
+
+def attach_tooltip(widget, text: str) -> WidgetTooltip:
+    """Привязать подсказку к виджету лаунчера (§29 A02)."""
+    return WidgetTooltip(widget, text)
+
+
+# ------------------------------------------------ мост 3dsmax-mcp (§29 A01) ----
+@dataclass(frozen=True)
+class BridgeState:
+    """Состояние моста: доступен / установлен, но Max не отвечает / не установлен."""
+
+    available: bool = False
+    installed: bool = False
+    version: str = ""            # год 3ds Max («2024»)
+    language: str = ""           # язык Max («ENU»)
+    objects: int = 0             # объектов в открытой сцене
+    error: str = ""              # почему не отвечает
+
+    @property
+    def label(self) -> str:
+        """Строка-статус для окна лаунчера."""
+        if self.available:
+            parts: List[str] = []
+            if self.version:
+                text = f"3ds Max {self.version}"
+                if self.language:
+                    text += f" {self.language}"
+                parts.append(text)
+            parts.append(f"объектов: {self.objects}")
+            return f"Мост {BRIDGE_NAME}: доступен ({', '.join(parts)})"
+        if self.installed:
+            return (f"Мост {BRIDGE_NAME}: установлен, но 3ds Max не отвечает "
+                    f"(запустите 3ds Max; порт {BRIDGE_HOST}:{BRIDGE_PORT})")
+        return f"Мост {BRIDGE_NAME}: не установлен — нажмите «Установить мост»"
+
+
+def _bridge_script_dirs() -> List[Path]:
+    """Папки `3dsmax-mcp` в scripts 3ds Max (профиль пользователя: Local и Roaming)."""
+    found: List[Path] = []
+    for env_name in ("LOCALAPPDATA", "APPDATA"):
+        base = os.environ.get(env_name)
+        if not base:
+            continue
+        for root in (Path(base) / "Autodesk" / "3dsMax",
+                     Path(base) / "Autodesk" / "3ds Max"):
+            try:
+                version_dirs = [item for item in root.iterdir() if item.is_dir()]
+            except OSError:
+                continue
+            for version_dir in version_dirs:
+                try:
+                    locale_dirs = [item for item in version_dir.iterdir() if item.is_dir()]
+                except OSError:
+                    continue
+                for locale_dir in locale_dirs:
+                    try:
+                        scripts_dirs = [item for item in locale_dir.iterdir()
+                                        if item.is_dir() and item.name.lower() == "scripts"]
+                    except OSError:
+                        continue
+                    for scripts_dir in scripts_dirs:
+                        candidate = scripts_dir / BRIDGE_DIR_NAME
+                        if candidate.is_dir():
+                            found.append(candidate)
+    return found
+
+
+def bridge_installed() -> bool:
+    """Установлен ли мост `3dsmax-mcp`: в scripts Max есть папка с `mcp_*.ms`."""
+    for folder in _bridge_script_dirs():
+        try:
+            if any(folder.glob("mcp_*.ms")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def probe_bridge(host: str = BRIDGE_HOST, port: int = BRIDGE_PORT,
+                 timeout: float = BRIDGE_TIMEOUT) -> BridgeState:
+    """Спросить мост `bridge_status` (одна строка JSON). Никогда не бросает."""
+    installed = bridge_installed()
+    payload = {"id": 1, "method": "bridge_status", "params": {}, "lang": "en"}
+    line = json.dumps(payload, separators=(",", ":")) + "\n"
+    data = b""
+    try:
+        with socket.create_connection((host, int(port)),
+                                      timeout=max(float(timeout), 0.1)) as sock:
+            sock.settimeout(max(float(timeout), 0.1))
+            sock.sendall(line.encode("ascii", "replace"))
+            while b"\n" not in data:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError as error:
+        return BridgeState(available=False, installed=installed, error=str(error))
+    text = data.split(b"\n", 1)[0].decode("ascii", "replace").strip()
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return BridgeState(available=False, installed=installed,
+                           error="ответ моста — не JSON")
+    if not isinstance(answer, dict) or not answer.get("ok"):
+        return BridgeState(available=False, installed=installed,
+                           error="мост ответил ошибкой")
+    result = answer.get("result")
+    if not isinstance(result, dict):
+        result = {}
+    version_info = result.get("maxVersion")
+    if not isinstance(version_info, dict):
+        version_info = {}
+    return BridgeState(available=True, installed=True,
+                       version=str(version_info.get("year") or ""),
+                       language=str(version_info.get("languageCode")
+                                    or result.get("maxLanguage") or ""),
+                       objects=int(result.get("objectCount") or 0))
+
+
+def max_running() -> bool:
+    """Запущен ли 3ds Max (процесс `3dsmax.exe`). Лаунчер — без psutil (stdlib)."""
+    if os.name == "nt":
+        try:
+            result = subprocess.run(["tasklist", "/FI", "IMAGENAME eq 3dsmax.exe", "/NH"],
+                                    capture_output=True, text=True, timeout=20,
+                                    stdin=subprocess.DEVNULL,
+                                    creationflags=_no_window_flag())
+            if "3dsmax.exe" in (result.stdout or "").lower():
+                return True
+            if result.returncode == 0:
+                return False
+        except Exception:
+            pass
+    try:                                    # запасной путь, если tasklist не сработал
+        import psutil
+        for proc in psutil.process_iter(["name"]):
+            if str(proc.info.get("name") or "").lower() == "3dsmax.exe":
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def bridge_install_command() -> List[str]:
+    """Команда установки моста — официальный установщик vino3dx (`install.ps1`).
+
+    Установщик сам определяет 3ds Max и программы на этом компьютере, поэтому в
+    команде нет `--client`/`--yes` и она работает на любом ПК с любым набором
+    программ. Вывод PowerShell переводится в UTF-8, чтобы журнал читался.
+    """
+    script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+              f"irm {BRIDGE_INSTALL_URL} | iex")
+    return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-Command", script]
+
+
+def format_command(command: Sequence[str]) -> str:
+    """Команда одной строкой (для журнала и окна подтверждения)."""
+    return " ".join(f'"{part}"' if " " in str(part) else str(part) for part in command)
+
+
+def run_bridge_install(command: Optional[Sequence[str]] = None,
+                       on_line: Optional[Callable[[str], None]] = None
+                       ) -> Tuple[bool, int, str]:
+    """Установить мост (по умолчанию — команда vino3dx): `(успех, код, вывод)`.
+
+    Ничего не бросает: нет PowerShell / нет сети / отказ — `(False, код)` и
+    понятная строка в журнал; лаунчер продолжает работать. В тестах `command`
+    подменяется безопасной командой — реальная установка не запускается.
+    """
+    cmd = list(command) if command is not None else bridge_install_command()
+    lines: List[str] = []
+
+    def emit(text: str) -> None:
+        lines.append(text)
+        log_line("  " + text)
+        if on_line:
+            try:
+                on_line(text)
+            except Exception:
+                pass
+
+    log_line("=== " + format_command(cmd) + " ===")
+    try:
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                   errors="replace", bufsize=1,
+                                   creationflags=_no_window_flag())
+    except Exception as error:
+        emit(f"не удалось запустить установку моста: {error}")
+        return False, -1, "\n".join(lines)
+    try:
+        for raw in process.stdout:
+            text = str(raw).rstrip()
+            if text:
+                emit(text)
+    except Exception as error:
+        emit(f"ошибка чтения вывода установки моста: {error}")
+    try:
+        process.wait(timeout=1800)
+    except Exception:
+        try:
+            process.kill()
+        except Exception:
+            pass
+    code = process.returncode if process.returncode is not None else -1
+    ok = code == 0
+    log_line(f"[{'OK' if ok else 'FAIL'}] установка моста, код {code}")
+    return ok, code, "\n".join(lines)
+
+
+# -------------------------------------------- зависимости (requirements) ----
 # -------------------------------------------- зависимости (requirements) ----
 @dataclass(frozen=True)
 class Requirement:
@@ -745,9 +1131,23 @@ def help_text() -> str:
         "   подсказка под кнопкой показывает, чего не хватает.",
         "   Права администратора лаунчер не просит — программа сама запросит UAC.",
         "",
+        "Мост 3dsmax-mcp (строка-статус и кнопка «Установить мост»):",
+        f"  • строка-статус: «Мост {BRIDGE_NAME}: доступен (3ds Max …)» /",
+        "    «установлен, но 3ds Max не отвечает» / «не установлен»;",
+        f"  • «Установить мост» запускает официальный установщик vino3dx (install.ps1),",
+        "    он сам находит 3ds Max и программы на этом компьютере (без привязки к",
+        "    конкретному клиенту — работает на любом ПК); нужен интернет;",
+        "  • перед установкой 3ds Max нужно закрыть — если он запущен, лаунчер",
+        "    предупредит и установку не начнёт; после установки перезапустите 3ds Max;",
+        "  • ход установки — в журнале окна и в файле лога лаунчера.",
+        "",
         "Окно лаунчера:",
         f"  • заголовок — «{LAUNCHER_TITLE}» (без версии; версия — в «О программе»);",
-        "  • «О программе» и «Справка» — кнопки наверху справа.",
+        "  • «О программе» и «Справка» — кнопки наверху справа;",
+        "  • левее них — галочка «Показывать подсказки»: подсказка (tooltip) при наведении",
+        "    мыши на кнопки, таблицу и журнал; настройка сохраняется в ui_settings.json;",
+        "    снята — подсказки не показываются;",
+        "  • ширины колонок таблицы можно менять мышью, они запоминаются.",
         "",
         "Горячие клавиши:",
         "  F1 — эта справка.",
@@ -791,6 +1191,11 @@ class LauncherWindow:
         self.states: List[PackageState] = []
         self.dialogs: List = []
         self.icon = apply_window_icon(self.root)
+        # §29: состояние моста, сохранённые ширины колонок и подсказки
+        self.bridge_state: Optional[BridgeState] = None
+        self._saved_widths: List[int] = column_widths()
+        self.tips: List[WidgetTooltip] = []
+        TOOLTIP_STATE["enabled"] = tooltips_enabled()      # §29 A02: настройка из файла
 
         pad = 10
         top = ttk.Frame(self.root, padding=(pad, pad, pad, 0))
@@ -805,6 +1210,12 @@ class LauncherWindow:
         self.b_about = ttk.Button(header, text="О программе", command=self.show_about)
         self.b_help.pack(side="right", padx=(6, 0))
         self.b_about.pack(side="right")
+        # §29 A02: галочка «Показывать подсказки» — слева от «О программе»/«Справка»
+        self.tooltips_var = tk.BooleanVar(value=TOOLTIP_STATE["enabled"])
+        self.chk_tooltips = ttk.Checkbutton(header, text="Показывать подсказки",
+                                            variable=self.tooltips_var,
+                                            command=self.on_tooltips_toggle)
+        self.chk_tooltips.pack(side="right", padx=(0, 12))
         self.info_label = ttk.Label(top, text="", foreground="#555", wraplength=880,
                                     justify="left")
         self.info_label.pack(anchor="w", pady=(3, 0))
@@ -816,9 +1227,11 @@ class LauncherWindow:
         mid.pack(fill="both", expand=False)
         self.tree = ttk.Treeview(mid, columns=[key for key, _title, _width in COLUMNS],
                                  show="headings", height=8)
-        for key, title, width in COLUMNS:
+        for index, (key, title, width) in enumerate(COLUMNS):
             self.tree.heading(key, text=title)
-            self.tree.column(key, width=width, anchor="w",
+            # §29 D01: сохранённые ширины колонок (тянуть мышью можно всегда)
+            saved = self._saved_widths[index] if index < len(self._saved_widths) else 0
+            self.tree.column(key, width=saved or width, minwidth=50, anchor="w",
                              stretch=(key in ("required", "state")))
         vsb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
@@ -842,6 +1255,16 @@ class LauncherWindow:
                                   wraplength=880, justify="left")
         self.run_hint.pack(fill="x", padx=pad, pady=(2, 0))
 
+        # §29 A01: строка-статус моста 3dsmax-mcp и кнопка «Установить мост»
+        bridge_bar = ttk.Frame(self.root, padding=(pad, 6, pad, 0))
+        bridge_bar.pack(fill="x")
+        self.bridge_label = ttk.Label(bridge_bar, text=f"Мост {BRIDGE_NAME}: проверка…",
+                                      foreground="#333", wraplength=620, justify="left")
+        self.bridge_label.pack(side="left", anchor="w")
+        self.b_install_bridge = ttk.Button(bridge_bar, text="Установить мост",
+                                           command=self.start_bridge_install)
+        self.b_install_bridge.pack(side="right")
+
         low = ttk.Frame(self.root, padding=(pad, pad, pad, 0))
         low.pack(fill="both", expand=True)
         ttk.Label(low, text="Журнал:").pack(anchor="w")
@@ -849,8 +1272,48 @@ class LauncherWindow:
                                              font=("Consolas", 9), state="disabled")
         self.log.pack(fill="both", expand=True, pady=(2, 0))
         self.status = tk.StringVar(value="")
-        ttk.Label(self.root, textvariable=self.status,
-                  padding=(pad, 4, pad, pad)).pack(fill="x")
+        self.status_label = ttk.Label(self.root, textvariable=self.status,
+                                      padding=(pad, 4, pad, pad))
+        self.status_label.pack(fill="x")
+
+        # §29 A02: подсказки (tooltip) — на ключевые элементы окна
+        for widget, text in ((self.tree, "Таблица «Пакет / Требуется / Есть / Состояние»: "
+                                         "первая строка — Python, дальше пакеты из "
+                                         f"{REQUIREMENTS_NAME}; ширину колонок можно тянуть мышью"),
+                             (self.b_check, "Перепроверить версию Python и пакеты из "
+                                            f"{REQUIREMENTS_NAME}"),
+                             (self.b_install, "Установить недостающие пакеты через pip "
+                                              "(--user) — вывод в журнал"),
+                             (self.b_run, f"Запустить {APP_TITLE}: {APP_EXE_NAME} рядом с "
+                                          f"лаунчером или {APP_SCRIPT_NAME} через найденный "
+                                          "Python"),
+                             (self.b_install_bridge, f"Установить мост {BRIDGE_NAME} (vino3dx): "
+                                                     "3ds Max перед установкой нужно закрыть"),
+                             (self.bridge_label, f"Состояние моста {BRIDGE_NAME}: доступен / "
+                                                 "установлен, но 3ds Max не запущен / не установлен"),
+                             (self.log, "Журнал лаунчера: проверка Python и пакетов, pip, "
+                                        "установка моста"),
+                             (self.info_label, "Пути: где найден requirements.txt и файл лога "
+                                               "лаунчера"),
+                             (self.python_label, f"Результат проверки версии Python "
+                                                 f"(нужен {MIN_PYTHON_TEXT}+)"),
+                             (self.run_hint, "Доступна ли кнопка «Запустить» и почему нет"),
+                             (self.chk_tooltips, "Подсказки (tooltip) при наведении мыши; "
+                                                 "настройка сохраняется"),
+                             (self.b_about, "О программе: название, версия, автор "
+                                            "(из app_meta.py)"),
+                             (self.b_help, "Справка: что делает лаунчер и как им пользоваться "
+                                           "(F1)"),
+                             (self.status_label, "Итог последней проверки")):
+            try:
+                self.tips.append(attach_tooltip(widget, text))
+            except Exception:
+                pass
+
+        # §29 D01: ширины колонок таблицы запоминаются после перетаскивания мышью
+        self.tree.bind("<ButtonRelease-1>",
+                       lambda _event: self.root.after(200, self.save_column_widths), add="+")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         # Горячие клавиши: F1 — справка, Esc — закрыть окно справки/«О программе»
         self.root.bind(HELP_KEY, lambda _event: self.show_help())
@@ -880,10 +1343,56 @@ class LauncherWindow:
         except Exception:
             pass
 
+    # ---- §29: подсказки, ширины колонок, закрытие окна ----
+    def on_tooltips_toggle(self) -> None:
+        """§29 A02: включить/выключить подсказки галочкой и запомнить настройку."""
+        enabled = bool(self.tooltips_var.get())
+        TOOLTIP_STATE["enabled"] = enabled
+        saved = set_tooltips_enabled(enabled)
+        text = ("подсказки (tooltip) включены" if enabled
+                else "подсказки (tooltip) выключены")
+        if not saved:
+            text += " — настройка не сохранилась"
+        log_line(text)
+        self.write_log(text)
+
+    def save_column_widths(self, force: bool = False) -> bool:
+        """§29 D01: запомнить ширины колонок таблицы (если они изменились)."""
+        try:
+            widths = [int(self.tree.column(key, "width")) for key, _title, _width in COLUMNS]
+        except Exception:
+            return False
+        if not force and widths == self._saved_widths:
+            return False
+        if set_column_widths(widths):
+            self._saved_widths = widths
+            return True
+        return False
+
+    def on_close(self) -> None:
+        """Закрыть окно: дописать ширины колонок и выйти из цикла событий."""
+        self.save_column_widths(force=True)
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    # ---- §29 A01: мост 3dsmax-mcp ----
+    def refresh_bridge(self) -> BridgeState:
+        """Опросить мост `3dsmax-mcp` и показать строку-статус."""
+        state = probe_bridge()
+        self.bridge_state = state
+        try:
+            color = "#15803d" if state.available else ("#b45309" if state.installed else "#555")
+            self.bridge_label.configure(text=state.label, foreground=color)
+        except Exception:
+            pass
+        return state
+
     def set_busy(self, busy: bool) -> None:
         """Заблокировать кнопки, пока идёт установка («Запустить» — по готовности, refresh)."""
         self.busy = busy
-        for button in (self.b_check, self.b_install):
+        for button in (self.b_check, self.b_install, self.b_install_bridge):
             try:
                 button.configure(state="disabled" if busy else "normal")
             except Exception:
@@ -1039,6 +1548,7 @@ class LauncherWindow:
                  + "; " + ", ".join(
                      f"{state.requirement.name}={'ok' if state.ok else 'нет'}"
                      for state in self.states))
+        self.refresh_bridge()             # §29 A01: строка-статус моста 3dsmax-mcp
         return self.states
 
     # ---- установка ----
@@ -1082,6 +1592,52 @@ class LauncherWindow:
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
 
+    # ---- §29 A01: установка моста 3dsmax-mcp ----
+    BRIDGE_CLOSED_HINT = ("Перед установкой моста закройте 3ds Max: установщик обновляет "
+                          "файлы в его папках.")
+
+    def start_bridge_install(self):
+        """«Установить мост»: проверить, что Max закрыт, спросить и запустить установку.
+
+        Реальная установка в тестах не запускается: команда подменяется (см.
+        `run_bridge_install`). 3ds Max запущен — только предупреждение.
+        """
+        if self.busy:
+            return
+        if max_running():
+            self.write_log("⛔ установка моста отменена: 3ds Max запущен")
+            log_line("установка моста отменена: 3ds Max запущен")
+            self.messagebox.showwarning(
+                "3ds Max запущен",
+                "Закройте 3ds Max перед установкой моста.\n\n" + self.BRIDGE_CLOSED_HINT,
+                parent=self.root)
+            return
+        command = format_command(bridge_install_command())
+        answer = self.messagebox.askyesno(
+            "Установить мост " + BRIDGE_NAME,
+            "Будет запущена команда установки моста " + BRIDGE_NAME + " (vino3dx):\n\n"
+            + command
+            + "\n\nНужен интернет; 3ds Max должен быть закрыт.\n"
+              "После установки перезапустите 3ds Max.\n\nПродолжить?",
+            parent=self.root)
+        if not answer:
+            self.write_log("установка моста отменена пользователем")
+            return
+        self.set_busy(True)
+        self.write_log("--- установка моста " + BRIDGE_NAME + " ---")
+
+        def work():
+            try:
+                ok, code, _text = run_bridge_install(
+                    on_line=lambda line: self.q.put(("log", line)))
+            except Exception as error:              # установка не должна ронять лаунчер
+                self.q.put(("log", f"ошибка лаунчера: {error}"))
+                ok, code = False, -1
+            self.q.put(("bridge_done", (ok, code)))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
     def poll(self):
         """Забрать из очереди строки журнала и результат установки."""
         try:
@@ -1104,6 +1660,27 @@ class LauncherWindow:
                         self.messagebox.showinfo(
                             "Готово",
                             "Все зависимости на месте — можно запускать.",
+                            parent=self.root)
+                elif kind == "bridge_done":
+                    # §29 A01: установка моста закончилась — статус, лог, «перезапустите Max»
+                    self.set_busy(False)
+                    ok, code = payload if isinstance(payload, tuple) and len(payload) == 2 \
+                        else (False, -1)
+                    self.refresh_bridge()
+                    if ok:
+                        self.write_log("✅ мост установлен — перезапустите 3ds Max")
+                        self.messagebox.showinfo(
+                            "Мост установлен",
+                            "Мост " + BRIDGE_NAME + " установлен.\n\n"
+                            "Перезапустите 3ds Max — после запуска строка статуса станет "
+                            "«доступен».\n\nПодробности — в журнале и в " + str(log_path()),
+                            parent=self.root)
+                    else:
+                        self.write_log(f"❌ установка моста не удалась (код {code})")
+                        self.messagebox.showwarning(
+                            "Мост не установлен",
+                            f"Установка моста завершилась ошибкой (код {code}).\n"
+                            f"Подробности — в журнале и в {log_path()}",
                             parent=self.root)
         except queue.Empty:
             pass

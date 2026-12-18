@@ -1,96 +1,93 @@
-# Отчёт §29 — лаунчер: мост + «Установить мост»; подсказки (отключаемые); B34; CI; растягиваемые колонки
+# Отчёт §30+§28 — шапка в две строки / без меню / подсказки по делу → скриншоты, `.exe`, релиз `v1.0`
 
-> **Scope Warning:** > 5 файлов: `deployer\ui_settings.py` (новый), `deployer\mcp_bridge.py`,
-> `deployer\health_check.py`, `deployer\__init__.py`, `main.pyw`, `launcher.pyw`,
-> `.github\workflows\ci.yml` (новый), `README.md`, память (6 файлов), `_exchange\report.md`;
-> `test\` (вне git, удалено). `APP_VERSION` 1.0 не менялась, релиз не трогался, Max 2024 не
-> закрывался, реальная установка моста не запускалась.
+> **Scope Warning:** > 5 файлов: `main.pyw`, `launcher.pyw`, `README.md`, `screenshots\` (9 PNG),
+> память (7 файлов), `_exchange\report.md`; `OUT\*.exe` (не в git). `APP_VERSION` 1.0 не менялась;
+> Max 2024 с мостом не закрывался; реальная установка моста не запускалась; `old\` и существующие
+> файлы `test\` не менялись; `_exchange\task.md` не перезаписывался.
 
 ## 0. Pre-flight
 
-Трассировка: `launcher.pyw` — `LauncherWindow` (шапка/кнопки/`set_busy`/`poll`), `run_pip`
-(образец подпроцесса с логом), `data_dir`/`log_line`; `main.pyw:833–1427` `setup_ui` (6 таблиц
-`Stretch`), `closeEvent`; `deployer\mcp_bridge.py:254` `execute_maxscript`/`maxscript_output`;
-`deployer\health_check.py:491–584` `bridge_check`/`check_item` (`BRIDGE_KINDS`, `VISUAL_KINDS`);
-типы реестра `script|macro|plugin|package|mzp`, `inventory.KIND_LABELS`. Живьём (мост, 373
-команды, Max 2024 ENU): `macroScripts` в MAXScript нет, `macros.list()` печатает строки в
-`output` моста и обрезается на ~32 КБ.
+Трассировка: `main.pyw` — `setup_ui` (`:944` меню `QMenuBar`, `:960` corner-виджет вкладок,
+`~:1000–1420` `setToolTip`, `TAB_TOOLTIPS:250`, `help_text:821`), `closeEvent:2138`;
+`launcher.pyw` — `BridgeState.label:380`, `LauncherWindow` (`bridge_bar:1268`, подсказки `:1295`,
+`refresh_bridge:1389`, `help_text:1145`). Конфликты: дубли подсказок только раздражают; corner-виджет
+отнимал ширину полосы вкладок — отсюда обрез «Оценка системы».
 
-Варианты B34 (`requirements-audit.md` §5.29): A) `macros.list()` через `execute_maxscript` —
-**выбран**; B) `macroScripts` — не существует; C) скан папок — не «виден в Max»; D) чтение
-Listener — хрупко; E) команда моста (чужой репозиторий) — B35; F) `fileIn`/`macros.run` —
-выполняет чужой код. Подсказки: галочка глушит `QEvent.ToolTip` фильтром на `QApplication` —
-**выбран**. Мост в лаунчере — свой мини-клиент (stdlib) + официальный vino3dx `install.ps1`.
+Варианты шапки: **A) `header` (QWidget) в `root_layout` до сплиттера — выбран** (вкладки на всю
+ширину, минимум кода); B) `QToolBar` — лишняя панель и контекстное меню; C) оставить corner +
+мельче шрифт — обрез остаётся. Подсказки: правило «добавляет информацию — оставить, иначе убрать»;
+выключатель (`TooltipFilter`/`TOOLTIP_STATE`, `ui_settings.json`) не трогался. Лаунчер: короткая
+строка = `label`, пояснение = новый `hint` (отдельный `ttk.Label` мелким серым). Скриншоты — приём
+§26 (подмена ядра на `C:\TestMax`, `3DSM_DATA_DIR` → temp, захват PrintWindow).
 
 ## 1. Что изменено
 
-* `deployer\ui_settings.py` (новый) — `ui_settings.json` (`tooltips`, `columns`): `settings_path`/
-  `load`/`save`, `tooltips_enabled`/`set_tooltips`, `column_widths`/`set_column_widths`.
-* `deployer\mcp_bridge.py`: `parse_macros`/`list_macros` (`MACRO_LIST_CODE`, `MacroInfo`,
-  `MacroList` с `truncated`/`find`).
-* `deployer\health_check.py`: `MACRO_KINDS`, `_bridge_macros`, `_macro_keys`, `bridge_macro_check`;
-  вызов в `check_item` после `bridge_check` (нашли → «загружен» + «макрос виден в 3ds Max»).
-* `main.pyw`: `TooltipFilter`, `TAB_TOOLTIPS`, `DEFAULT_COLUMN_WIDTHS`, `ColumnKeeper`,
-  `configure_table_columns`; галочка «Показывать подсказки» слева от About/Help; 6 таблиц →
-  `_column_keepers[...]`; `on_tooltips_toggled`; подсказки на ~25 виджетов; `closeEvent`; справка.
-* `launcher.pyw`: `BridgeState`/`probe_bridge`/`bridge_installed`/`max_running`/
-  `bridge_install_command`/`run_bridge_install`; `WidgetTooltip`; строка-статус моста + кнопка
-  «Установить мост»; галочка подсказок; ширины `Treeview`; `start_bridge_install`/`poll`
-  (`bridge_done`), `on_close`; справка.
-* `.github\workflows\ci.yml` (новый) — `syntax` (ubuntu, `ast.parse`) и `imports` (windows-latest,
-  `app_meta` + `deployer\`); без тестов/сборки/pip/секретов. `README.md` — CI, мост, подсказки, колонки.
-* Память: `requirements-audit.md` §5.29; `backlog.md` (B34 → архив; новые B35/B36), `changelog.md`
-  (§29), `project-map.md` (+ переносы §20–§27 в архивы дословно).
+* `main.pyw:944` — `QMenuBar` убран; `action_help` — `QAction` окна с `QKeySequence("F1")`
+  (`self.addAction`), полосы меню нет. `:955–987` — шапка: `header` (строка 1: `chk_tooltips` +
+  `btn_about` + `btn_help` справа) добавлен в `root_layout` до `main_splitter`; `setCornerWidget`
+  удалён → вкладки на всю ширину. Подсказки: убраны 27 дублей (`btn_about`, `btn_help`, `drop`,
+  `list`, `btn_deploy`, `prog`, `btn_clear_report`, 6 таблиц/строк, `btn_health_all/none/refresh`,
+  `estimate_*`, `footer` и др.); переписаны по ТЗ `chk_max`, `chk_compat`, `btn_dropmax`;
+  `TAB_TOOLTIPS[5]` — «оценка по справочнику, не гарантия»; сортировки — «Сортировка: …»; добавлен
+  `health_search`; `log_view` — про сплиттер; `help_text:821` — шапка/подсказки.
+* `launcher.pyw:378–403` — `BridgeState.label` коротко («доступен (3ds Max 2024 ENU, объектов: 0)» /
+  «установлен · 3ds Max не запущен» / «не установлен») + `BridgeState.hint`; `:1268–1281` —
+  `bridge_hint` (Segoe UI 8, `#777`) под строкой; `:1389–1396` — `refresh_bridge` ставит обе строки;
+  `:1295–1314` — tooltip’ы только содержательные («Установить мост» — текст по ТЗ); `:1145` — справка.
+* `README.md` — шапка в две строки, подсказки по делу, строка моста + пояснение. `screenshots\` —
+  9 PNG пересняты на вымышленных данных (`C:\TestMax\…`, `DemoScript.ms` …). Память: `changelog.md`
+  (§29 → `changelog_arch.md`), `project-map.md` (§2/§3/§4/§10 → `project-map_arch.md`), `backlog.md`,
+  `requirements-audit.md` §5.30.
 
 ## 2. Почему так
 
-* **Мост.** Лаунчер — stdlib + tkinter (в `.exe` нет `deployer\`), поэтому мини-клиент
-  `bridge_status` на сокете; установка — официальный `install.ps1` vino3dx через PowerShell
-  (`irm … | iex`), без `--client` — установщик сам находит Max и программы; `max_running()`
-  (`tasklist`) → «Закройте 3ds Max»; вывод в журнал и `launcher.log`; после — «перезапустите Max».
-* **B34.** `macros.list()` — единственный рабочий способ в Max 2024; вывод — из `output` моста;
-  обрезанный хвост отбрасывается, `truncated` → «не нашли» не доказательство. Матчинг: путь
-  файла-источника → имя → `<основа>_py` (`.py`-обёртка). Без моста/совпадения — как раньше.
-* **Подсказки.** Фильтр съедает только `QEvent.ToolTip` — тексты/вёрстка/строки таблиц целы;
-  настройка — один `ui_settings.json` для программы и лаунчера.
-* **Колонки.** `Interactive` + `stretchLastSection` + сохранение (400 мс/закрытие); прокрутка
-  по пикселям (§20) не тронута.
+* **Шапка.** Отдельный `header` над сплиттером: вкладки получают всю ширину, шапка — свою строку
+  справа; `setCornerWidget` больше не участвует (`tabRect(5)` проверялся offscreen и глазами на снимке).
+* **Подсказки.** Дубль не несёт информации — убран; содержательные — «что делает / зачем / чем
+  ограничено» (в т.ч. «оценка по справочнику, не гарантия»). Механизм выключения и сохранения
+  настройки не менялся.
+* **Лаунчер.** Короткая строка статуса + серое пояснение: «необязателен · что даёт» / «запустите
+  3ds Max — тогда мост заработает» — без дублирования надписи кнопки.
+* **Скриншоты.** Данные только вымышленные, папка `C:\TestMax` и временный `3DSM_DATA_DIR` удалены
+  драйвером; лаунчер запущен из копии в `C:\TestMax\Launcher`, чтобы в кадре не было путей проекта.
 
 ## 3. Как проверено
 
-`test\_check29.py` (удалён) — **130/130**: `ui_settings`; `parse_macros`/`list_macros` + `FakeBridge`
-(и мёртвый порт); B34 `health_check` (макрос по файлу/имени, `.py` → `_py`, без совпадения —
-«визуальная», плагин — по классам, без моста — прежнее, кэш `__macros__`); CI (YAML, 2 задания,
-встроенный Python компилируется, без тестов/сборки/секретов); лаунчер (`BridgeState` ×3,
-`probe_bridge`, команда vino3dx без `--client`, `run_bridge_install` на безопасной команде, GUI:
-статус/кнопка, предупреждение при запущенном Max → установка не начата, фоновый запуск с
-подменённой командой → лог/«перезапустите Max», подсказки вкл/выкл, ширины, `refresh()`);
-`main.pyw` offscreen (6 вкладок, галочка слева от About/Help, фильтр съедает `ToolTip`, 6 таблиц
-`Interactive`+`stretchLastSection`+хранители+прокрутка, сохранение/применение ширин); регресс
-`.ms` install/uninstall; живой мост Max 2024 — `list_macros()` отдал список. Временные файлы и
-тест удалены.
+`test\_check30.py` (удалён) — **43/43**: AST; `menuBar` в коде нет; offscreen `MainWindow` — 6 вкладок,
+corner пуст, шапка выше вкладок, кнопки About/Help в шапке, дубли подсказок убраны, содержательные
+на месте, `TooltipFilter` глушит/пропускает `QEvent.ToolTip`, настройка пишется, вкладки влезают на
+1000×700 и 900×620; лаунчер — 3 состояния (`label` + `hint` построчно), окно Tk: `bridge_hint`
+обновляется, дублей нет, tooltip «Установить мост» по ТЗ. Скриншоты: 9 PNG, каждый просмотрен
+глазами — реальных путей/имён нет. Сборка: `OUT\3Ds_Max_Script_Manager.exe` **48 629 205 Б**
+(SHA-256 `c00aa684cd0d8fa5105c055f7c76fac48b38e8095250b5c652665ec3b81581eb`),
+`OUT\3DSM_Launcher.exe` **13 186 478 Б** (SHA-256 `7a92fc2afda8f49122cc2b72f6c89e4eb4205d5dd3b1f3e546f4dd0e4156ac24`);
+`OUT\build.log` — `system_requirements.json`, `icon.ico`; `CArchiveReader`: `system_requirements.json`
+в корне архива, в PYZ — `app_meta`, `deployer`, `deployer.installers`, `PySide6`;
+`3DSM_Launcher.exe --version` rc 0 («3ds Max Script Manager 1.0 (3DSM)»), `--check` rc 0 (Python 3.15.2,
+PySide6 6.12.1, psutil 7.2.2). `build\`, `__pycache__` удалены. Релиз `v1.0`: `gh release upload …
+--clobber`, `gh release view v1.0 --json` — 2 ассета, не draft, digest = локальный SHA-256; `.exe`
+в git не идут; `git status` чистый; `git push` — `master`.
 
 ## 4. Ручная проверка
 
-1. `py -3 launcher.pyw` → «Мост 3dsmax-mcp: доступен (3ds Max 2024 ENU, объектов: N)»; «Установить
-   мост» при запущенном Max → «Закройте 3ds Max»; после закрытия — подтверждение с командой,
-   лог в журнале, «перезапустите 3ds Max».
-2. `py -3 main.pyw` → галочка «Показывать подсказки» левее About/Help: навести мышь на
-   кнопку/таблицу/вкладку — подсказка; снять — не всплывает; перезапуск — помнит.
-3. Потянуть границу колонки в таблице → перезапуск → ширина та же.
-4. «Проверка работоспособности» при Max с мостом: макрос из `usermacros` → «загружен: макрос
-   виден в 3ds Max: «…» (…) (мост 3dsmax-mcp)».
+1. `py -3 main.pyw`: меню слева нет; сверху справа — галочка «Показывать подсказки» + «О программе» +
+   «Справка»; ниже — 6 вкладок на всю ширину; `F1` открывает «Справку».
+2. Навести мышь на «Блок если Max запущен», «Проверять совместимость», «Подготовить перетаскивание
+   в Max», вкладки, сортировки/поиск — содержательные подсказки; на «Установить», «О программе»,
+   «Обновить» — пусто; галочка снята — подсказок нет; перезапуск — помнит.
+3. `py -3 launcher.pyw`: под строкой моста серое пояснение; «Установить мост» — длинная подсказка;
+   при закрытом Max — «установлен · 3ds Max не запущен» + «запустите 3ds Max — тогда мост заработает».
 
 ## 5. Не делалось / осталось
 
-* Реальная установка моста кнопкой не запускалась (запрет задачи) — проверить вручную (§4 п. 1).
-* B35: `macros.list()` обрезается мостом (~32 КБ) — полный список только если vino3dx отдаст его сам.
-* B36: CI на GitHub Actions не запускался (локально YAML/шаги проверены).
-* `APP_VERSION` 1.0 не менялась; рекомендаций нет; `.exe` не пересобирались (не просили).
+* B35 (обрезка `macros.list()` мостом ~32 КБ) и B36 (CI на GitHub Actions не запускался) — идеи,
+  без изменений; `APP_VERSION 1.0` не менялась, рекомендаций по версии нет.
+* Приложение `.exe` не запускалось на реальные установки Max (запрет задачи) — проверены только
+  артефакты сборки и консольные режимы лаунчера.
 
 ---RETURN---
 STATUS: ok
-CHANGED_FILES: deployer/ui_settings.py (новый), deployer/mcp_bridge.py, deployer/health_check.py, deployer/__init__.py, main.pyw, launcher.pyw, .github/workflows/ci.yml (новый), README.md, memory-bank/backlog.md, memory-bank/backlog_arch.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md
-VALIDATION: test/_check29.py — 130/130 (ui_settings; parse_macros/list_macros + FakeBridge; B34 health_check с мостом/без; CI YAML + компиляция шагов; лаунчер — статус/кнопка/команда vino3dx/run_bridge_install/предупреждение о Max/лог/подсказки/ширины; main.pyw offscreen — 6 вкладок, TooltipFilter, 6 таблиц Interactive+stretch+сохранение ширин; регресс .ms install/uninstall; живой мост Max 2024 — list_macros); временные файлы удалены
-NEXT_ACTION: Закрыть 3ds Max и нажать в лаунчере «Установить мост» — проверить реальную установку и строку «доступен» после перезапуска Max.
+CHANGED_FILES: main.pyw, launcher.pyw, README.md, screenshots/01_main_window.png, screenshots/02_installed.png, screenshots/03_environment.png, screenshots/04_scene.png, screenshots/05_health.png, screenshots/06_estimate.png, screenshots/08_help.png, screenshots/09_launcher.png, memory-bank/backlog.md, memory-bank/changelog.md, memory-bank/changelog_arch.md, memory-bank/project-map.md, memory-bank/project-map_arch.md, memory-bank/requirements-audit.md, _exchange/report.md (OUT/*.exe — не в git)
+VALIDATION: test/_check30.py — 43/43 (меню убрано, шапка две строки, подсказки без дублей, фильтр+сохранение, вкладки влезают на 1000x700/900x620, лаунчер — 3 состояния моста + bridge_hint); 9 скриншотов просмотрены (без палева); OUT/3Ds_Max_Script_Manager.exe 48 629 205 Б, OUT/3DSM_Launcher.exe 13 186 478 Б, build.log (json+icon), PYZ (app_meta/deployer/PySide6), лаунчер --version/--check rc 0; gh release v1.0 — 2 ассета, не draft, SHA-256 = digest; build/ и __pycache__ удалены
+NEXT_ACTION: Открыть `py -3 main.pyw` и `py -3 launcher.pyw` — глазами проверить шапку, подсказки и серое пояснение под строкой моста.
 ---END---

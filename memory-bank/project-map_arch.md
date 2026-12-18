@@ -489,3 +489,40 @@ old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — 
    `test\_скрипты на тест\` — как в `project-map_arch.md` §6; `old\` — как в §5.
 
 §23 (B28): `DluInstaller.EXTENSIONS` = `.dlu/.dlt/.flt/.dlo/.dlr/.dle/.dla/.gup`, `compat.PLUGIN_EXTS` и `inventory.FIND_NAME_EXTS` дополнены; §25 (B27): `PyInstallerFile` — `.py` в `scripts` + `.mcr`-обёртка `python.ExecuteFile` в `usermacros`; §27 (B01): `health_check` — мост `3dsmax-mcp` (`bridge_check` по классам Max, fallback на лог), `scene_analysis` — открытая сцена через мост `analyze_open_scene_via_bridge`; 
+
+
+## §30: перенесено из `project-map.md` (дословно, §30+§28)
+
+Корень: `main.pyw`, `launcher.pyw`, `app_meta.py`, `requirements.txt`, `system_requirements.json`,
+`build.bat`, `build_exe.py`, `README.md`; папки: `deployer\` (15 модулей), `old\`, `test\`,
+`OUT\` (оба `.exe`, `build.log` — §26), `GitHub\` (`icon\icon.ico`), `screenshots\` (9 снимков — §26),
+`tools\` (набор скриншотов), `memory-bank\`, `_exchange\`, `.clinerules\`, `templates\`,
+`.github\workflows\ci.yml` (§29 — CI, в git), `стартовый пакет на изучение\` (в т.ч.
+`стартовый лаунчер\` — шаблон §26, в git не идёт).
+`old\`, `test\` — только чтение; `GitHub\` кроме иконки — не наполнять. Дословно (дерево §23/§24) —
+`project-map_arch.md` §3.
+
+16. §29: `test\_check29.py` (удалён) — **130/130**: `ui_settings`; `parse_macros`/`list_macros`
+    (`FakeBridge`); B34 `health_check` (макрос по файлу/по имени, `.py` → `_py`, скрипт без
+    совпадения — «визуальная», плагин — по классам, без моста — прежнее); CI YAML + компиляция
+    встроенного Python; лаунчер: `BridgeState`, `probe_bridge`, команда vino3dx, `run_bridge_install`
+    (безопасная команда), GUI — статус/кнопка/предупреждение о запущенном Max/лог/«перезапустите
+    Max»/подсказки/ширины; `main.pyw` offscreen: 6 вкладок, галочка слева от About/Help,
+    `TooltipFilter` съедает `QEvent.ToolTip`, 6 таблиц `Interactive` + `stretchLastSection` +
+    хранители, сохранение/применение ширин; регресс: `.ms` install/uninstall; живой мост Max
+    2024 — `list_macros` отдал список. Подробности — `requirements-audit.md` §5.29.
+
+| `deployer\mcp_bridge.py` (§27, §29) | клиент моста `3dsmax-mcp` (без Qt, stdlib): TCP `127.0.0.1:8765`, построчный JSON; `probe`/`call`/`execute_maxscript`/`list_max_classes`/`does_class_exist`/`list_scene_classes`/`bridge_commands`, `BridgeInfo`/`label`, `to_wire`/`from_wire`; §29 (B34): `parse_macros`/`list_macros` (`macros.list()` → `MacroList`/`MacroInfo`, обрезанный хвост → `truncated`), `MACRO_LIST_CODE`/`MACRO_LIST_TIMEOUT`; MCP-сервер не используется | Cline (по задаче) |
+
+| `deployer\ui_settings.py` (§29) | настройки интерфейса без Qt: `settings_path`/`load`/`save`, `tooltips_enabled`/`set_tooltips`, `column_widths`/`set_column_widths`/`normalize_widths`, `TABLE_*`; файл `<каталог данных>\ui_settings.json` (тот же формат читает лаунчер) | Cline (по задаче) |
+
+| `build_exe.py`, `build.bat` (§16) | сборщик → `OUT\` (`--windowed`, `--add-data system_requirements.json;.`, иконка `GitHub\icon\icon.ico`, `--dry-run/--only/--onedir/--clean-all`, лог `OUT\build.log`); строки — `project-map_arch.md` (перенос §27) | Cline (по задаче) |
+
+| `README.md` (§19+§17, §29) | описание, 6 вкладок, установка/запуск (`py -3 main.pyw`, `3DSM_Launcher.exe`), сборка (`build.bat`/`build_exe.py` → `OUT\`), структура, §29 — раздел «CI» и мост/подсказки/колонки, «© 2026 NikiFils. All rights reserved.» | Cline (по задаче) |
+
+
+## §30: перенесено из `project-map.md` §2 (дословно)
+
+| Справочник требований | `system_requirements.json`: 2014, 2021–2024 (`документация`), 2015–2020 и 2025–2027 (`оценка` по аналогии, §20); ОС/RAM/CPU/GPU/диск; онлайн-сверка недоступна: 403/429 (§13, §23, §25) |
+
+| Сборка, иконка, README | §16–§20: `build_exe.py` + `build.bat` → 2 `.exe` в `OUT\` (`--dry-run` — 2 цели, PyInstaller 6.22.3); иконка `GitHub\icon\icon.ico`; `README.md` (6 вкладок, запуск/сборка, §29 — CI) — строки §23 в `project-map_arch.md` |

@@ -230,7 +230,9 @@ def _stretch_table(table: QTableWidget, min_height: int = 140) -> None:
 
 # --- §29 A02: подсказки (tooltip) — отключаются галочкой «Показывать подсказки» ---
 # Подсказки расставлены через `setToolTip` у виджетов (кнопки, поля, фильтры, таблицы,
-# вкладки). Галочка не стирает тексты, а глушит сами события подсказок
+# вкладки). §30: только содержательные — что делает элемент, зачем он и чем ограничен;
+# повторы самой надписи на кнопке («Установить», «О программе», «Справка», «Обновить»)
+# убраны. Галочка не стирает тексты, а глушит сами события подсказок
 # (`QEvent.ToolTip`) фильтром на уровне приложения: выключено — ничего не всплывает
 # ни у виджетов, ни у строк таблиц, вёрстка и тексты остаются как были.
 class TooltipFilter(QObject):
@@ -253,7 +255,7 @@ TAB_TOOLTIPS: Tuple[str, ...] = (
     "Окружение Max: рендеры, плагины, мосты, софт и патчи вокруг 3ds Max (только чтение)",
     "Анализ сцены .max: какие плагины нужны сцене и каких не хватает",
     "Проверка: видит ли запущенный 3ds Max отмеченные скрипты и плагины (лог, файлы, мост 3dsmax-mcp)",
-    "Оценка системы: потянет ли компьютер выбранную версию 3ds Max и сцену (оценка, не гарантия)",
+    "Оценка системы: потянет ли компьютер 3ds Max и сцену — оценка по справочнику, не гарантия",
 )
 
 # §29 D01: ширины колонок таблиц по умолчанию (дальше — мышью, сохраняются в ui_settings.json)
@@ -818,12 +820,12 @@ def help_text() -> str:
         "    (3 архивные копии по 1 МБ);",
         "  • второй экземпляр программы не запускается — показывается сообщение;",
         "  • внизу главного окна — футер: название, код, версия и автор (из app_meta.py);",
-        "  • вверху справа — две кнопки «О программе» и «Справка»: открывают одно окно",
-        "    с двумя вкладками «О программе» и «Справка» (они же — в меню «Справка»;",
-        "    «Справка» открывается ещё и по F1);",
-        "  • левее них — галочка «Показывать подсказки»: подсказка (tooltip) при наведении мыши",
-        "    на кнопки, поля, фильтры, вкладки и таблицы; настройка сохраняется (ui_settings.json);",
-        "    снята — подсказки не показываются;",
+        "  • шапка окна — две строки: сверху справа — галочка «Показывать подсказки» и две",
+        "    кнопки «О программе» и «Справка» (открывают одно окно с двумя вкладками;",
+        "    «Справка» открывается ещё и по F1), ниже — 6 вкладок на всю ширину окна;",
+        "  • подсказки (tooltip) — по делу: при наведении мыши на кнопки, поля, фильтры,",
+        "    вкладки и таблицы; настройка сохраняется (ui_settings.json);",
+        "    снята галочка — подсказки не показываются;",
         "  • ширину колонок во всех таблицах можно менять мышью (потянуть границу в заголовке);",
         "    ширины сохраняются и применяются при следующем запуске.",
         "",
@@ -941,57 +943,50 @@ class MainWindow(QMainWindow):
         self.worker: Optional[InstallWorker] = None
 
     def setup_ui(self):
-        # --- Меню «Справка»: «Справка» (F1) и «О программе» ---
-        help_menu = self.menuBar().addMenu("Справка")
+        # --- §30: меню QMenuBar убрано — «О программе»/«Справка» открываются кнопками
+        #     в шапке справа; F1 остаётся горячей клавишей (QAction на окне, без полосы меню) ---
         self.action_help = QAction("Справка", self)
         self.action_help.setShortcut(QKeySequence("F1"))
         self.action_help.triggered.connect(self.show_help)
-        help_menu.addAction(self.action_help)
-        help_menu.addSeparator()
-        self.action_about = QAction("О программе", self)
-        self.action_about.triggered.connect(self.show_about)
-        help_menu.addAction(self.action_about)
+        self.addAction(self.action_help)
 
         central = QWidget()
         self.setCentralWidget(central)
         # §20 A01: вкладки «Установка» и «Удаление» разделены; журнал — один, внизу окна
         root_layout = QVBoxLayout(central)
+        # §30: шапка — две строки. Верхняя: справа галочка «Показывать подсказки» (§29) и
+        # кнопки «О программе»/«Справка» (§24, визуально как кнопки); нижняя: полоса 6 вкладок
+        # на всю ширину. Раньше они были corner-виджетом вкладок и отнимали у полосы ширину —
+        # последняя вкладка обрезалась.
+        header = QWidget()
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(0, 0, 4, 0)
+        header_layout.setSpacing(6)
+        header_layout.addStretch()
+        self.chk_tooltips = QCheckBox("Показывать подсказки")
+        self.chk_tooltips.setChecked(self._tooltips_enabled)
+        self.chk_tooltips.setToolTip("Вкл/выкл подсказки при наведении мыши; настройка сохраняется")
+        self.chk_tooltips.toggled.connect(self.on_tooltips_toggled)
+        header_layout.addWidget(self.chk_tooltips)
+        self.btn_about = QPushButton("О программе")
+        self.btn_about.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_about.setStyleSheet(INFO_BUTTON_STYLE)
+        self.btn_about.clicked.connect(self.show_about)
+        self.btn_help = QPushButton("Справка")
+        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_help.setStyleSheet(INFO_BUTTON_STYLE)
+        self.btn_help.clicked.connect(self.show_help)
+        header_layout.addWidget(self.btn_about)
+        header_layout.addWidget(self.btn_help)
+        root_layout.addWidget(header)
         self.main_splitter = QSplitter(Qt.Orientation.Vertical)
         self.main_splitter.setChildrenCollapsible(False)
         root_layout.addWidget(self.main_splitter)
         self.tabs = QTabWidget()
         self.main_splitter.addWidget(self.tabs)
-        # §24 A01/A02: две отдельные кнопки «О программе» и «Справка» — сверху справа,
-        # визуально как кнопки (рамка, фон, ховер); открывают окно с двумя вкладками
-        corner = QWidget()
-        corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 0, 4, 0)
-        corner_layout.setSpacing(6)
-        # §29 A02: галочка «Показывать подсказки» — слева от «О программе»/«Справка»
-        self.chk_tooltips = QCheckBox("Показывать подсказки")
-        self.chk_tooltips.setChecked(self._tooltips_enabled)
-        self.chk_tooltips.setToolTip(
-            "Подсказки (tooltip) при наведении мыши на кнопки, поля, фильтры и таблицы; "
-            "настройка сохраняется")
-        self.chk_tooltips.toggled.connect(self.on_tooltips_toggled)
-        corner_layout.addWidget(self.chk_tooltips)
-        self.btn_about = QPushButton("О программе")
-        self.btn_about.setToolTip("О программе: название, версия, автор — из app_meta.py")
-        self.btn_about.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_about.setStyleSheet(INFO_BUTTON_STYLE)
-        self.btn_about.clicked.connect(self.show_about)
-        self.btn_help = QPushButton("Справка")
-        self.btn_help.setToolTip("Справка: что делает программа и как ею пользоваться (F1)")
-        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_help.setStyleSheet(INFO_BUTTON_STYLE)
-        self.btn_help.clicked.connect(self.show_help)
-        corner_layout.addWidget(self.btn_about)
-        corner_layout.addWidget(self.btn_help)
-        self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         # §20: футер — название, код, версия и автор только из app_meta.py (без литералов)
         self.footer = QLabel(f"{APP_TITLE} · {APP_NAME} · версия {APP_VERSION} · автор {APP_AUTHOR}")
         self.footer.setStyleSheet("color:#555; padding:2px;")
-        self.footer.setToolTip("Данные — из app_meta.py; кнопки «О программе» и «Справка» — сверху справа")
         root_layout.addWidget(self.footer)
 
         # --- §20 A01/A02: вкладка «Установка» — файлы, очередь, версия, отчёт ---
@@ -1004,7 +999,6 @@ class MainWindow(QMainWindow):
         self.drop.setMinimumHeight(90)
         self.drop.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.drop.setStyleSheet("QLabel{border:2px dashed #888;padding:14px;background:#f5f5f5;}")
-        self.drop.setToolTip("Область очереди: перетащите сюда файлы или нажмите, чтобы выбрать их")
         self.drop.mousePressEvent = self.browse_via_label
         main_layout.addWidget(self.drop)
         self.setAcceptDrops(True)
@@ -1012,13 +1006,12 @@ class MainWindow(QMainWindow):
         self.list = QListWidget()
         self.list.setMinimumHeight(80)
         self.list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.list.setToolTip("Очередь файлов, которые будут установлены в выбранную версию 3ds Max")
         main_layout.addWidget(QLabel("📋 Очередь:"))
         main_layout.addWidget(self.list, 1)
 
         self.max_status = QLabel("⏳ Проверка...")
         self.max_status.setStyleSheet("font-weight:bold; color:#555;")
-        self.max_status.setToolTip("Запущен ли 3ds Max сейчас (обновляется каждую секунду)")
+        self.max_status.setToolTip("Запущен ли 3ds Max сейчас — обновляется каждую секунду")
         main_layout.addWidget(self.max_status)
 
         row = QHBoxLayout()
@@ -1031,11 +1024,10 @@ class MainWindow(QMainWindow):
         row.addStretch()
         self.chk_max = QCheckBox("🛑 Блок если Max запущен")
         self.chk_max.setChecked(True)
-        self.chk_max.setToolTip("Не устанавливать, пока 3ds Max запущен: файлы могут быть заняты")
+        self.chk_max.setToolTip("Не даёт установить/удалить, пока открыт 3ds Max (файлы могут быть заняты)")
         row.addWidget(self.chk_max)
         self.btn_deploy = QPushButton("🚀 Установить")
         self.btn_deploy.setEnabled(False)
-        self.btn_deploy.setToolTip("Установить файлы очереди в выбранную версию 3ds Max")
         self.btn_deploy.setStyleSheet("QPushButton{background:#4CAF50;color:white;padding:8px;}")
         self.btn_deploy.clicked.connect(self.start_deploy)
         row.addWidget(self.btn_deploy)
@@ -1047,32 +1039,28 @@ class MainWindow(QMainWindow):
         btn_scan.clicked.connect(lambda: self.load_versions(force_refresh=True, interactive=True))
         btn_row.addWidget(btn_scan)
         btn_folder = QPushButton("📁 Открыть папку скриптов")
-        btn_folder.setToolTip("Открыть папку scripts выбранной версии 3ds Max в проводнике")
         btn_folder.clicked.connect(self.open_folder)
         btn_row.addWidget(btn_folder)
         # §9: минимальный drag-and-drop в окно Max — подготовить папку и открыть её
         self.btn_dropmax = QPushButton("📂 Подготовить перетаскивание в Max")
-        self.btn_dropmax.setToolTip("Собрать файлы очереди в отдельную папку и открыть её: "
-                                    "перетащите файл в окно 3ds Max вручную")
+        self.btn_dropmax.setToolTip("Скопировать файлы в папку и открыть её — перетащите в окно Max вручную")
         self.btn_dropmax.clicked.connect(self.prepare_drop_to_max)
         btn_row.addWidget(self.btn_dropmax)
         btn_row.addStretch()
         # §9: анализ совместимости (предупреждение, установку не блокирует)
         self.chk_compat = QCheckBox("🔎 Проверять совместимость")
         self.chk_compat.setChecked(True)
-        self.chk_compat.setToolTip("Предупреждать, если файл заявлен для другой версии 3ds Max; "
-                                   "установку не блокирует")
+        self.chk_compat.setToolTip("Предупреждать, если скрипт заявлен под другую версию "
+                                   "(не блокирует установку)")
         btn_row.addWidget(self.chk_compat)
         main_layout.addLayout(btn_row)
 
         self.prog = QProgressBar()
-        self.prog.setToolTip("Ход установки файлов очереди")
         main_layout.addWidget(self.prog)
 
         main_layout.addWidget(QLabel("📊 Отчёт установки:"))
         report_buttons = QHBoxLayout()
         self.btn_clear_report = QPushButton("🗑 Очистить отчёт")
-        self.btn_clear_report.setToolTip("Очистить таблицу «Отчёт установки»")
         self.btn_clear_report.clicked.connect(self.clear_report_table)
         report_buttons.addWidget(self.btn_clear_report)
         report_buttons.addStretch()
@@ -1085,8 +1073,6 @@ class MainWindow(QMainWindow):
         self._column_keepers[ui_settings.TABLE_REPORT] = configure_table_columns(
             self.report_table, ui_settings.TABLE_REPORT)
         self.report_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.report_table.setToolTip("Отчёт установки: файл, тип, куда установлено, статус "
-                                     "(ширину колонок можно менять мышью)")
         _stretch_table(self.report_table, 150)
         main_layout.addWidget(self.report_table, 2)
 
@@ -1122,8 +1108,6 @@ class MainWindow(QMainWindow):
             self.installed_table, ui_settings.TABLE_INSTALLED)
         self.installed_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.installed_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.installed_table.setToolTip("Установленные скрипты: своё (реестр программы) и "
-                                        "найденное сканом папок 3ds Max")
         _stretch_table(self.installed_table, 180)
         delete_layout.addWidget(self.installed_table, 1)
 
@@ -1133,7 +1117,7 @@ class MainWindow(QMainWindow):
         log_layout.setContentsMargins(0, 4, 0, 0)
         log_layout.addWidget(QLabel("📜 Журнал (общий для всех вкладок):"))
         self.log_view = QTextEdit()
-        self.log_view.setToolTip("Общий журнал всех вкладок; границу журнала можно тянуть мышью")
+        self.log_view.setToolTip("Границу журнала можно потянуть мышью (сплиттер); текст прокручивается")
         self.log_view.setReadOnly(True)
         self.log_view.setMinimumHeight(90)
         self.log_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -1148,7 +1132,6 @@ class MainWindow(QMainWindow):
         env_layout = QVBoxLayout(env_page)
         self.env_summary = QLabel("🌍 Окружение 3ds Max: скан ещё не выполнялся")
         self.env_summary.setWordWrap(True)
-        self.env_summary.setToolTip("Сводка скана «Окружение Max»: сколько найдено и что показано")
         env_layout.addWidget(self.env_summary)
 
         env_filter_row = QHBoxLayout()
@@ -1178,7 +1161,7 @@ class MainWindow(QMainWindow):
 
         env_filter_row.addWidget(QLabel("Сортировка:"))
         self.env_sort = QComboBox()
-        self.env_sort.setToolTip("Порядок строк таблицы окружения")
+        self.env_sort.setToolTip("Сортировка: по типу, вендору, имени или версии")
         for sort_key in environment_scan.SORT_KEYS:
             self.env_sort.addItem(environment_scan.SORT_LABELS.get(sort_key, sort_key),
                                   userData=sort_key)
@@ -1209,8 +1192,6 @@ class MainWindow(QMainWindow):
             self.env_table, ui_settings.TABLE_ENV)
         self.env_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.env_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.env_table.setToolTip("Окружение 3ds Max: рендеры, плагины, мосты, софт, патчи "
-                                  "(только чтение)")
         _stretch_table(self.env_table, 200)
         env_layout.addWidget(self.env_table, 1)
         self.tabs.addTab(env_page, "🌍 Окружение Max")
@@ -1220,18 +1201,15 @@ class MainWindow(QMainWindow):
         scene_page = QWidget()
         scene_layout = QVBoxLayout(scene_page)
         self.scene_summary = QLabel("🎬 Анализ сцены .max: файл не выбран")
-        self.scene_summary.setToolTip("Состояние анализа сцены .max: что делает программа сейчас")
         scene_layout.addWidget(self.scene_summary)
 
         scene_path_row = QHBoxLayout()
         scene_path_row.addWidget(QLabel("Сцена .max:"))
         self.scene_path_edit = QLineEdit()
         self.scene_path_edit.setReadOnly(True)
-        self.scene_path_edit.setToolTip("Выбранный файл сцены .max (только чтение)")
         self.scene_path_edit.setPlaceholderText("выберите файл сцены 3ds Max (*.max)")
         scene_path_row.addWidget(self.scene_path_edit)
         self.btn_scene_browse = QPushButton("📁 Выбрать .max")
-        self.btn_scene_browse.setToolTip("Выбрать файл сцены .max для анализа")
         self.btn_scene_browse.clicked.connect(self.choose_scene_file)
         scene_path_row.addWidget(self.btn_scene_browse)
         scene_layout.addLayout(scene_path_row)
@@ -1261,7 +1239,6 @@ class MainWindow(QMainWindow):
         self._column_keepers[ui_settings.TABLE_SCENE] = configure_table_columns(
             self.scene_table, ui_settings.TABLE_SCENE)
         self.scene_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.scene_table.setToolTip("Что требует сцена: плагин, класс, статус и что делать")
         _stretch_table(self.scene_table, 180)
         scene_layout.addWidget(self.scene_table, 1)
         self.tabs.addTab(scene_page, "🎬 Анализ сцены")
@@ -1273,7 +1250,6 @@ class MainWindow(QMainWindow):
         health_layout = QVBoxLayout(health_page)
         health_layout.addWidget(QLabel("🩺 " + health_check.HINT_TEXT))
         self.health_status = QLabel("3ds Max: проверка не выполнялась")
-        self.health_status.setToolTip("Состояние проверки: процесс 3ds Max, его лог, мост 3dsmax-mcp")
         health_layout.addWidget(self.health_status)
 
         health_filter_row = QHBoxLayout()
@@ -1307,7 +1283,7 @@ class MainWindow(QMainWindow):
 
         health_filter_row.addWidget(QLabel("Сортировка:"))
         self.health_sort = QComboBox()
-        self.health_sort.setToolTip("Порядок строк списка проверки")
+        self.health_sort.setToolTip("Сортировка: имя, тип, версия Max, своё/чужое")
         for sort_key in health_check.SORT_KEYS:
             self.health_sort.addItem(health_check.SORT_LABELS.get(sort_key, sort_key),
                                      userData=sort_key)
@@ -1317,6 +1293,7 @@ class MainWindow(QMainWindow):
         health_filter_row.addWidget(QLabel("🔎 Поиск:"))
         self.health_search = QLineEdit()
         self.health_search.setPlaceholderText("имя, путь…")
+        self.health_search.setToolTip("Поиск по имени и пути")
         self.health_search.setClearButtonEnabled(True)
         self.health_search.textChanged.connect(lambda _text: self.apply_health_filters())
         health_filter_row.addWidget(self.health_search, 1)
@@ -1324,15 +1301,12 @@ class MainWindow(QMainWindow):
 
         health_buttons = QHBoxLayout()
         self.btn_health_all = QPushButton("✅ Выбрать все")
-        self.btn_health_all.setToolTip("Отметить флажками все строки списка проверки")
         self.btn_health_all.clicked.connect(lambda: self.set_all_health_checked(True))
         health_buttons.addWidget(self.btn_health_all)
         self.btn_health_none = QPushButton("⬜ Снять выбор")
-        self.btn_health_none.setToolTip("Снять все флажки списка проверки")
         self.btn_health_none.clicked.connect(lambda: self.set_all_health_checked(False))
         health_buttons.addWidget(self.btn_health_none)
         self.btn_health_refresh = QPushButton("🔄 Обновить список")
-        self.btn_health_refresh.setToolTip("Пересканировать установленные скрипты")
         self.btn_health_refresh.clicked.connect(self.refresh_health_table)
         health_buttons.addWidget(self.btn_health_refresh)
         health_buttons.addStretch()
@@ -1351,12 +1325,9 @@ class MainWindow(QMainWindow):
             self.health_table, ui_settings.TABLE_HEALTH)
         self.health_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.health_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.health_table.setToolTip("Список для проверки: отметьте флажками и нажмите "
-                                     "«Проверить отмеченные»")
         _stretch_table(self.health_table, 200)
         health_layout.addWidget(self.health_table, 1)
         self.health_summary = QLabel("Проверено: 0")
-        self.health_summary.setToolTip("Итог проверки по статусам (загружен / не видно / …)")
         health_layout.addWidget(self.health_summary)
         self.tabs.addTab(health_page, "🩺 Проверка работоспособности")
         self._health_items: List[health_check.CheckItem] = []
@@ -1371,7 +1342,6 @@ class MainWindow(QMainWindow):
         estimate_layout = QVBoxLayout(estimate_page)
         self.system_summary = QLabel("🖥 Оценка системы: железо ещё не читалось")
         self.system_summary.setWordWrap(True)
-        self.system_summary.setToolTip("Характеристики компьютера (только чтение): ОС, RAM, CPU, GPU, диски")
         estimate_layout.addWidget(self.system_summary)
 
         estimate_buttons = QHBoxLayout()
@@ -1398,8 +1368,6 @@ class MainWindow(QMainWindow):
         self.estimate_verdict = QLabel("Вердикт: —")
         self.estimate_verdict.setStyleSheet("font-weight:bold;")
         self.estimate_verdict.setWordWrap(True)
-        self.estimate_verdict.setToolTip("Вердикт оценки системы для выбранной версии 3ds Max "
-                                         "(это оценка, не гарантия)")
         estimate_layout.addWidget(self.estimate_verdict)
 
         self.estimate_table = QTableWidget()
@@ -1410,7 +1378,6 @@ class MainWindow(QMainWindow):
             self.estimate_table, ui_settings.TABLE_ESTIMATE)
         self.estimate_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.estimate_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.estimate_table.setToolTip("Что требуется / что есть / оценка по каждому параметру")
         _stretch_table(self.estimate_table, 180)
         estimate_layout.addWidget(self.estimate_table, 2)
 
@@ -1430,7 +1397,6 @@ class MainWindow(QMainWindow):
 
         self.scene_estimate_view = QTextEdit()
         self.scene_estimate_view.setReadOnly(True)
-        self.scene_estimate_view.setToolTip("Оценка сцены .max по последнему «Анализу сцены»")
         self.scene_estimate_view.setMinimumHeight(80)
         self.scene_estimate_view.setSizePolicy(QSizePolicy.Policy.Expanding,
                                                QSizePolicy.Policy.Expanding)
@@ -1439,8 +1405,6 @@ class MainWindow(QMainWindow):
         self.estimate_disclaimer = QLabel("ℹ️ " + system_estimate.DISCLAIMER)
         self.estimate_disclaimer.setStyleSheet("color:#555;")
         self.estimate_disclaimer.setWordWrap(True)
-        self.estimate_disclaimer.setToolTip("Оценка — не гарантия; требования из справочника "
-                                            "system_requirements.json")
         estimate_layout.addWidget(self.estimate_disclaimer)
 
         self.tabs.addTab(estimate_page, "🖥 Оценка системы")

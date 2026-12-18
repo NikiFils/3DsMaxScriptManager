@@ -377,7 +377,7 @@ class BridgeState:
 
     @property
     def label(self) -> str:
-        """Строка-статус для окна лаунчера."""
+        """Строка-статус для окна лаунчера — коротко (§30: пояснение — в `hint`)."""
         if self.available:
             parts: List[str] = []
             if self.version:
@@ -388,9 +388,19 @@ class BridgeState:
             parts.append(f"объектов: {self.objects}")
             return f"Мост {BRIDGE_NAME}: доступен ({', '.join(parts)})"
         if self.installed:
-            return (f"Мост {BRIDGE_NAME}: установлен, но 3ds Max не отвечает "
-                    f"(запустите 3ds Max; порт {BRIDGE_HOST}:{BRIDGE_PORT})")
-        return f"Мост {BRIDGE_NAME}: не установлен — нажмите «Установить мост»"
+            return f"Мост {BRIDGE_NAME}: установлен · 3ds Max не запущен"
+        return f"Мост {BRIDGE_NAME}: не установлен"
+
+    @property
+    def hint(self) -> str:
+        """Пояснение под строкой-статусом (мелким серым): «необязателен · что даёт»."""
+        if self.available:
+            return ("необязателен · точнее проверяет, загружены ли плагины/скрипты в Max · "
+                    "анализирует открытую сцену")
+        if self.installed:
+            return "запустите 3ds Max — тогда мост заработает"
+        return ("необязателен · «Установить мост» — для точной проверки и анализа сцены "
+                "в запущенном Max")
 
 
 def _bridge_script_dirs() -> List[Path]:
@@ -1132,8 +1142,9 @@ def help_text() -> str:
         "   Права администратора лаунчер не просит — программа сама запросит UAC.",
         "",
         "Мост 3dsmax-mcp (строка-статус и кнопка «Установить мост»):",
-        f"  • строка-статус: «Мост {BRIDGE_NAME}: доступен (3ds Max …)» /",
-        "    «установлен, но 3ds Max не отвечает» / «не установлен»;",
+        f"  • строка-статус коротко: «Мост {BRIDGE_NAME}: доступен (3ds Max …, объектов: N)» /",
+        "    «установлен · 3ds Max не запущен» / «не установлен»; под строкой мелким серым —",
+        "    пояснение: «необязателен · что даёт» или «запустите 3ds Max — тогда мост заработает»;",
         f"  • «Установить мост» запускает официальный установщик vino3dx (install.ps1),",
         "    он сам находит 3ds Max и программы на этом компьютере (без привязки к",
         "    конкретному клиенту — работает на любом ПК); нужен интернет;",
@@ -1255,12 +1266,18 @@ class LauncherWindow:
                                   wraplength=880, justify="left")
         self.run_hint.pack(fill="x", padx=pad, pady=(2, 0))
 
-        # §29 A01: строка-статус моста 3dsmax-mcp и кнопка «Установить мост»
+        # §29 A01: строка-статус моста 3dsmax-mcp и кнопка «Установить мост»;
+        # §30: под строкой — пояснение мелким серым (что даёт мост / что сделать)
         bridge_bar = ttk.Frame(self.root, padding=(pad, 6, pad, 0))
         bridge_bar.pack(fill="x")
-        self.bridge_label = ttk.Label(bridge_bar, text=f"Мост {BRIDGE_NAME}: проверка…",
+        bridge_left = ttk.Frame(bridge_bar)
+        bridge_left.pack(side="left", anchor="w", fill="x", expand=True)
+        self.bridge_label = ttk.Label(bridge_left, text=f"Мост {BRIDGE_NAME}: проверка…",
                                       foreground="#333", wraplength=620, justify="left")
-        self.bridge_label.pack(side="left", anchor="w")
+        self.bridge_label.pack(anchor="w")
+        self.bridge_hint = ttk.Label(bridge_left, text="", foreground="#777",
+                                     font=("Segoe UI", 8), wraplength=620, justify="left")
+        self.bridge_hint.pack(anchor="w")
         self.b_install_bridge = ttk.Button(bridge_bar, text="Установить мост",
                                            command=self.start_bridge_install)
         self.b_install_bridge.pack(side="right")
@@ -1276,7 +1293,9 @@ class LauncherWindow:
                                       padding=(pad, 4, pad, pad))
         self.status_label.pack(fill="x")
 
-        # §29 A02: подсказки (tooltip) — на ключевые элементы окна
+        # §29 A02 / §30: подсказки (tooltip) — только содержательные (что делает/зачем/чем
+        # ограничено); повторы надписей на кнопках («О программе», «Справка», «Проверить снова»)
+        # не ставим
         for widget, text in ((self.tree, "Таблица «Пакет / Требуется / Есть / Состояние»: "
                                          "первая строка — Python, дальше пакеты из "
                                          f"{REQUIREMENTS_NAME}; ширину колонок можно тянуть мышью"),
@@ -1287,24 +1306,13 @@ class LauncherWindow:
                              (self.b_run, f"Запустить {APP_TITLE}: {APP_EXE_NAME} рядом с "
                                           f"лаунчером или {APP_SCRIPT_NAME} через найденный "
                                           "Python"),
-                             (self.b_install_bridge, f"Установить мост {BRIDGE_NAME} (vino3dx): "
-                                                     "3ds Max перед установкой нужно закрыть"),
-                             (self.bridge_label, f"Состояние моста {BRIDGE_NAME}: доступен / "
-                                                 "установлен, но 3ds Max не запущен / не установлен"),
+                             (self.b_install_bridge,
+                              f"Необязательно. Ставит {BRIDGE_NAME} (vino3dx): точная проверка "
+                              "и анализ открытой сцены. Перед установкой закройте 3ds Max."),
                              (self.log, "Журнал лаунчера: проверка Python и пакетов, pip, "
                                         "установка моста"),
-                             (self.info_label, "Пути: где найден requirements.txt и файл лога "
-                                               "лаунчера"),
-                             (self.python_label, f"Результат проверки версии Python "
-                                                 f"(нужен {MIN_PYTHON_TEXT}+)"),
-                             (self.run_hint, "Доступна ли кнопка «Запустить» и почему нет"),
-                             (self.chk_tooltips, "Подсказки (tooltip) при наведении мыши; "
-                                                 "настройка сохраняется"),
-                             (self.b_about, "О программе: название, версия, автор "
-                                            "(из app_meta.py)"),
-                             (self.b_help, "Справка: что делает лаунчер и как им пользоваться "
-                                           "(F1)"),
-                             (self.status_label, "Итог последней проверки")):
+                             (self.chk_tooltips, "Вкл/выкл подсказки при наведении мыши; "
+                                                 "настройка сохраняется")):
             try:
                 self.tips.append(attach_tooltip(widget, text))
             except Exception:
@@ -1379,12 +1387,13 @@ class LauncherWindow:
 
     # ---- §29 A01: мост 3dsmax-mcp ----
     def refresh_bridge(self) -> BridgeState:
-        """Опросить мост `3dsmax-mcp` и показать строку-статус."""
+        """Опросить мост `3dsmax-mcp`: строка-статус (коротко) + пояснение под ней (§30)."""
         state = probe_bridge()
         self.bridge_state = state
         try:
             color = "#15803d" if state.available else ("#b45309" if state.installed else "#555")
             self.bridge_label.configure(text=state.label, foreground=color)
+            self.bridge_hint.configure(text=state.hint)
         except Exception:
             pass
         return state

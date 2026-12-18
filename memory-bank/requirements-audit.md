@@ -1172,3 +1172,57 @@ macroscripts, usermacros, script, scripts, mzp)`, `bridge_macro_check(item, cont
 
 **Проверено:** `test\_check29.py` — **130/130** (см. `project-map.md` §10 п. 16); живой мост Max
 2024: `list_macros()` вернул список макросов (в т.ч. из `usermacros`); временные файлы удалены.
+
+## §5.30. §30+§28 — шапка/меню/подсказки/лаунчер → скриншоты, `.exe`, релиз `v1.0`
+
+* **Меню.** `QMenuBar` («Справка») — убран: `QMainWindow.menuBar()` больше не вызывается; `F1` —
+  `QAction("Справка")` с `QKeySequence("F1")` на окне (`self.addAction`), без полосы меню.
+* **Шапка — две строки.** `header` (QWidget + QHBoxLayout: `addStretch` + `chk_tooltips` +
+  `btn_about` + `btn_help`) добавлен в `root_layout` ДО `main_splitter`; у `tabs` больше нет
+  corner-виджета (`setCornerWidget` не используется) → полоса 6 вкладок занимает всю ширину.
+  Проверено offscreen (1000×700 и 900×620: `tabRect(5).right()+1 <= tabBar.width()`) и глазами
+  по скриншотам (1242×992 и лаунчер).
+* **Подсказки (правило §30).** Tooltip ставится, только если добавляет информацию (что делает /
+  зачем / ограничение); повторы надписи кнопки убраны. Убраны: `btn_about`, `btn_help`, `footer`,
+  `drop`, `list`, `btn_deploy`, `prog`, `btn_clear_report`, `report_table`, `installed_table`,
+  `env_summary`, `env_table`, `scene_summary`, `scene_path_edit`, `btn_scene_browse`, `scene_table`,
+  `health_status`, `health_table`, `health_summary`, `btn_health_all`, `btn_health_none`,
+  `btn_health_refresh`, `system_summary`, `estimate_verdict`, `estimate_table`,
+  `scene_estimate_view`, `estimate_disclaimer` (итого 27 виджетов). Переписаны/добавлены:
+  `chk_max` — «Не даёт установить/удалить, пока открыт 3ds Max (файлы могут быть заняты)»;
+  `chk_compat` — «Предупреждать, если скрипт заявлен под другую версию (не блокирует установку)»;
+  `btn_dropmax` — «Скопировать файлы в папку и открыть её — перетащите в окно Max вручную»;
+  вкладка 6 (`TAB_TOOLTIPS[5]`) — «…оценка по справочнику, не гарантия»; сортировки — «Сортировка:
+  …»; `health_search` — «Поиск по имени и пути» (добавлен); `log_view` — про сплиттер; `chk_tooltips`
+  — «Вкл/выкл подсказки…; настройка сохраняется». Оставлены содержательные: `ver`, `btn_scan`,
+  `installed_summary`, `btn_refresh_table`, `btn_delete_selected`, `env_version`, `env_search`,
+  `env_kind`, `btn_env_refresh`, `btn_env_export`, `chk_scene_compare`, `btn_scene_analyze`,
+  `health_version`, `health_origin`, `health_kind`, `btn_health_check`, `estimate_version`,
+  `btn_estimate_refresh`, `btn_estimate_run`, `btn_scene_estimate`, `max_status`. В лаунчере
+  убраны tooltip’ы `b_about`, `b_help`, `bridge_label`, `info_label`, `python_label`, `run_hint`,
+  `status_label`; «Установить мост» — «Необязательно. Ставит 3dsmax-mcp (vino3dx): точная проверка
+  и анализ открытой сцены. Перед установкой закройте 3ds Max.». Выключатель (галочка →
+  `TooltipFilter` / `TOOLTIP_STATE`) и сохранение в `ui_settings.json` не менялись.
+* **Лаунчер — мост.** `BridgeState.label` коротко: «Мост 3dsmax-mcp: доступен (3ds Max 2024 ENU,
+  объектов: 0)» / «Мост 3dsmax-mcp: установлен · 3ds Max не запущен» / «Мост 3dsmax-mcp: не
+  установлен». Новое `BridgeState.hint`: «необязателен · точнее проверяет, загружены ли
+  плагины/скрипты в Max · анализирует открытую сцену» / «запустите 3ds Max — тогда мост заработает» /
+  «необязателен · «Установить мост» — для точной проверки и анализа сцены в запущенном Max». В окне —
+  `bridge_hint` (Segoe UI 8, `#777`) под `bridge_label`; `refresh_bridge` обновляет обе строки и цвет.
+  Справка лаунчера обновлена (три состояния + пояснение).
+* **Скриншоты (§28).** Временный драйвер `test\_shot30.py` (удалён) — те же приёмы, что §26: подмена
+  `IsUserAnAdmin`→1, лок экземпляра, `3DSM_DATA_DIR` → `C:\TestMax\AppData\Local\AutoDeploy`,
+  `MaxDetector.get_versions` (2024/2022), `inventory.scan_installed`, `environment_scan.scan_environment`,
+  `system_estimate.collect_system`, `health_check.build_context`/`check_item` (мост доступен),
+  `registry.json`; лаунчер — копия в `C:\TestMax\Launcher` (свои `requirements.txt`, `app_meta.py`,
+  иконка), `probe_bridge` → доступен. Захват — `tools\tools\screenshot_window.capture_window`
+  (PrintWindow) по `winId`/`wm_frame`. Каждый кадр просмотрен: реальных путей нет (`C:\TestMax\…`),
+  `C:\TestMax` и временные данные удалены. На 06 выбран 3ds Max 2024 (установленная).
+* **Сборка/релиз (§28).** `py -3 build_exe.py --no-pause` (PyInstaller 6.22.3) →
+  `OUT\3Ds_Max_Script_Manager.exe` 48 629 205 Б (SHA-256 `c00aa684…1581eb`), `OUT\3DSM_Launcher.exe`
+  13 186 478 Б (SHA-256 `7a92fc2a…56ac24`). В `OUT\build.log` — `system_requirements.json`, `icon.ico`;
+  `CArchiveReader`: `system_requirements.json` в корне архива, в PYZ — `app_meta`, `deployer`,
+  `deployer.installers`, `PySide6`; `3DSM_Launcher.exe --version` → rc 0 («3ds Max Script Manager 1.0
+  (3DSM)»), `--check` → rc 0 (Python 3.15.2, PySide6 6.12.1, psutil 7.2.2, «всё на месте»).
+  `build\`, `__pycache__` удалены. Релиз `v1.0`: `gh release upload … --clobber`, `gh release view
+  v1.0 --json` — 2 ассета, не draft, digest = локальный SHA-256; `.exe` в git не идут.

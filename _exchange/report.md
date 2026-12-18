@@ -70,7 +70,13 @@ CI-эквивалент: AST 32 файла / 0 ошибок, импорт ядр
 13 185 642 Б (sha256 `9644140b…a02aeb`); в корневом архиве `system_requirements.json`, в PYZ —
 `ui_widgets`, `deployer.dragdrop`, `deployer.table_sort`; лаунчер `--version` → «3ds Max Script
 Manager 1.0 (3DSM)», `--check` → «всё на месте». `gh release upload v1.0 … --clobber`,
-`gh release view v1.0 --json`: 2 ассета, не draft, digest = локальный sha256.
+`gh release view v1.0 --json`: 2 ассета, не draft, digest = sha256 локальных
+(`b9cdd364935732caed382e8c0d2cc42231ceb1525c704bea261ba132cbcb0bf7` и
+`9644140becf418ecf637e4def0b59faea3e0e6a308b09c09046b1b01afa02aeb`). Чек-лист интерфейса:
+«О программе»/«Справка» открываются и закрываются (`InfoDialog` не менялся), литералов
+названия/версии в диалогах нет (из `app_meta.py`), `git diff` по строке версии пуст, версия в
+«Справке» = версии в «О программе»; новые диалоги не добавлялись — скриншоты `screenshots\` не
+переснимались (`screenshots\` не наполнялся по условию задачи).
 
 ## 4. Ручная проверка
 

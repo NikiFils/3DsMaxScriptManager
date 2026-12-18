@@ -1226,3 +1226,53 @@ macroscripts, usermacros, script, scripts, mzp)`, `bridge_macro_check(item, cont
   (3DSM)»), `--check` → rc 0 (Python 3.15.2, PySide6 6.12.1, psutil 7.2.2, «всё на месте»).
   `build\`, `__pycache__` удалены. Релиз `v1.0`: `gh release upload … --clobber`, `gh release view
   v1.0 --json` — 2 ассета, не draft, digest = локальный SHA-256; `.exe` в git не идут.
+
+## §5.31. §31 — B35 (полный список макросов через мост), B36 (CI на GitHub)
+
+### B35 — аудит: почему `macros.list()` обрезается и как получить полный список
+
+Факты (18.12.2026, Max 2024 / 26.1 ENU, мост `3dsmax-mcp` 373 команды, Windows 10):
+`macros.list()` не возвращает данные (результат — `OkClass`), а печатает таблицу в Listener
+(`<id> "<name>" "<category>" "<internal>" "<file>" "<tooltip>" <flag>`); у структуры `macros`
+только `new/load/run/list/edit` — параметров фильтра/пагинации у `list` нет. В Max-side моста
+(`mcp_system.ms`, `mcpH_execute_maxscript`) вывод снимается через `openLog <tmp> mode:"w"
+outputOnly:true`, затем **жёстко режется**: `if outText.count > 32768 do outText = (substring
+outText 1 32768) + "\n...(truncated)"`. Реальный вывод `macros.list()` на этой машине — 296 214
+байт / 1946 макросов (1924 уникальных имени); в `output` доходит ~221 строка.
+
+| Вариант | Итог |
+|---|---|
+| A. `execute_maxscript` с `macros.list()` (как §29) | упирается в лимит 32768 симв. — только часть списка, `truncated=True` |
+| B. Параметры/пагинация `macros.list()` | не существуют (`macros.list()` без аргументов; категория/фильтр не принимаются) |
+| C. `execute_python` (pymxs) / `list_max_classes` / `does_class_exist` | про Python-хост и классы плагинов; список макросов не отдают |
+| D. **Дамп в файл** (`openLog` + `macros.list()` + `flushLog`/`closeLog`), чтение файла локально | **выбран**: файл на этой же машине (мост localhost), лимит моста не участвует; `macros.list()` пишет целиком |
+| E. Чтение Listener (.NET/Win32 `RichEdit`) | хрупко: зависит от UI/локали/версии — отклонено |
+| F. Скан папок `usermacros`/`scripts` | не «виден в Max» (файл может лежать, но не быть загружен) — только эвристика |
+| G. `read_text_file` моста (`maxChars` 200000) как транспорт | не нужен (локальный файл), но подтверждает: мост умеет отдавать файлы ≥200 КБ |
+
+Реализация (`deployer\mcp_bridge.py`): `MACRO_DUMP_NAME = "sdm_macros_dump.txt"`,
+`MACRO_DUMP_CODE` (MAXScript: `(getDir #temp) + "\…"`, `deleteFile`, `openLog … outputOnly:true`,
+`macros.list()`, `flushLog`, `closeLog`, `doesFileExist`, вернуть путь), `_dump_path_from_result`,
+`_read_dump` (UTF-8 → ANSI → replace; файл удаляется), `_list_macros_via_dump`;
+`list_macros` = сначала дамп (`truncated=False`), при неудаче — прежний путь `MACRO_LIST_CODE` по
+`output` (`truncated=True`); `BridgeUnavailable`/`BridgeError` — как раньше. `health_check`
+(`bridge_macro_check`) и проверка плагинов не менялись. Живой Max 2024: `list_macros()` → 1946
+макросов, 1924 имени, `truncated=False`, файл-дамп удалён; старый путь — 221 строка,
+`truncated=True`.
+
+### B36 — CI на GitHub Actions
+
+`gh run list` после §30+§28: оба прогона `CI` — `conclusion=failure` (50239261754 — e9f67ed,
+50239764182 — f039b02). По шагам (`gh run view --json jobs`): `syntax` (ubuntu) — `success`;
+`imports` (windows-latest) — `failure` на шаге «Импорт app_meta и модулей deployer». Лог:
+`UnicodeEncodeError: 'charmap' codec can't encode characters…` на строке
+`print(f"Импортировано модулей: …")` — stdout windows-раннера в cp1252, кириллица в `print()`
+падала **всегда** (даже если все модули импортировались). Импорт ядра сам по себе проходит
+(локально под Python 3.14 без сторонних пакетов: 16/16). Фикс `ci.yml`: `env: PYTHONIOENCODING:
+utf-8` на уровне workflow + `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` в обоих
+питон-шагах. Эмуляция шага под `PYTHONIOENCODING=cp1252` (test `_check31.py`): с фиксом — rc 0
+(«Импортировано модулей: 16 из 16»), без `reconfigure` — `UnicodeEncodeError` (причина
+подтверждена). Прогон после push §31 — см. `_exchange\report.md`.
+
+**Проверено:** `test\_check31.py` (удалён) — **35/35** (см. `project-map.md` §10 п. 18);
+временные файлы удалены; `APP_VERSION` 1.0 не менялась.

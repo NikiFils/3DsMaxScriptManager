@@ -526,3 +526,13 @@ old\, test\, OUT\ (3Ds_Max_Script_Manager.exe, 3DSM_Launcher.exe, build.log — 
 | Справочник требований | `system_requirements.json`: 2014, 2021–2024 (`документация`), 2015–2020 и 2025–2027 (`оценка` по аналогии, §20); ОС/RAM/CPU/GPU/диск; онлайн-сверка недоступна: 403/429 (§13, §23, §25) |
 
 | Сборка, иконка, README | §16–§20: `build_exe.py` + `build.bat` → 2 `.exe` в `OUT\` (`--dry-run` — 2 цели, PyInstaller 6.22.3); иконка `GitHub\icon\icon.ico`; `README.md` (6 вкладок, запуск/сборка, §29 — CI) — строки §23 в `project-map_arch.md` |
+
+
+## §31: перенесено из `project-map.md` §10 (дословно)
+
+17. §30+§28: `test\_check30.py` (удалён) — **43/43**: AST, нет `menuBar`; offscreen `MainWindow` —
+    6 вкладок, corner пуст, шапка выше вкладок, дубли подсказок убраны, содержательные на месте,
+    фильтр подсказок + сохранение настройки, вкладки влезают на 1000×700 и 900×620; лаунчер —
+    3 состояния моста (строка + пояснение), `bridge_hint`, дублей подсказок нет; 9 скриншотов
+    (`screenshots\`), пересборка `OUT\*.exe` (build.log, `--check`/`--version`), релиз `v1.0`
+    (`gh release view --json` — 2 ассета, SHA-256 = digest). Подробности — `requirements-audit.md` §5.30.

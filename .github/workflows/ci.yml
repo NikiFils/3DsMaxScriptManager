@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # §31 (B36): windows-latest отдаёт stdout в cp1252 — кириллица в print() роняла шаг
+  # с UnicodeEncodeError; в скриптах ниже ещё и sys.stdout.reconfigure(encoding="utf-8").
+  PYTHONIOENCODING: utf-8
+
 jobs:
   syntax:
     name: Синтаксис (ast)
@@ -32,6 +37,8 @@ jobs:
           import ast
           import pathlib
           import sys
+
+          sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
           SKIP = {"old", "test", "OUT", "build", "dist", "screenshots"}
           files = []
@@ -72,6 +79,8 @@ jobs:
           import importlib
           import pathlib
           import sys
+
+          sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
           sys.path.insert(0, ".")
           modules = ["app_meta"]

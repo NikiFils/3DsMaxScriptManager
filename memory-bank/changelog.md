@@ -15,6 +15,36 @@
 
 ## Записи
 
+## 18.12.2026 — §31: B35 (полный список макросов через файл-дамп), B36 (CI на GitHub — фикс UTF-8), `.exe`, релиз `v1.0`
+
+* **B35 — аудит и реализация.** Причина обрезки: `mcpH_execute_maxscript` (mcp_system.ms) режет
+  `output` жёстко на 32768 символах (`substring … + "\n...(truncated)"`), а `macros.list()` печатает
+  ~296 КБ. Варианты: (A) `execute_maxscript` — упирается в лимит; (B) параметры/пагинация у
+  `macros.list()` — их нет (`macros`: new/load/run/list/edit, `list()` возвращает `OkClass`, только
+  печать); (C) `execute_python`/`list_max_classes` — не про макросы; (D) **выбран**: дамп в файл —
+  MAXScript `openLog <файл> mode:"w" outputOnly:true` + `macros.list()` + `flushLog`/`closeLog`,
+  Python читает файл локально (мост localhost) и удаляет; (E) чтение Listener через .NET/Win32 —
+  хрупко; (F) скан папок — не «виден в Max»; (G) `read_text_file` моста (`maxChars` 200000) —
+  не нужен, файл на этой же машине. Реализовано в `deployer\mcp_bridge.py`: `MACRO_DUMP_NAME`,
+  `MACRO_DUMP_CODE`, `_dump_path_from_result`, `_read_dump`, `_list_macros_via_dump`; `list_macros`
+  — сначала дамп (полный список, `truncated=False`), при неудаче — прежний путь по `output`
+  (как §29, `truncated=True`); `BridgeUnavailable`/ошибки MAXScript — как раньше. Поведение
+  `health_check.bridge_macro_check` и плагинов не менялось.
+* **B36 — CI.** Оба прогона после §30+§28 — **красные**: `imports` (windows-latest) падал на
+  `print("Импортировано модулей: …")` — cp1252 stdout → `UnicodeEncodeError` (в `syntax` на ubuntu
+  всё зелено). Фикс: `env: PYTHONIOENCODING: utf-8` на уровне workflow + `sys.stdout.reconfigure(
+  encoding="utf-8", errors="replace")` в обоих питон-шагах; импорт ядра и раньше проходил (16/16).
+* **Живая проверка B35:** Max 2024 ENU с мостом — `list_macros()`: **1946** макросов (1924 имени),
+  `truncated=False`, файл-дамп удалён; прежний путь (`output`) — 221 строка, `truncated=True`.
+* **Проверено:** `test\_check31.py` (удалён) — **35/35** (юнит: код дампа, разбор пути, полный
+  список 1200 строк, fallback ×3, `BridgeUnavailable`, ошибка MAXScript; живой мост; `ci.yml`:
+  `PYTHONIOENCODING`, `reconfigure` в 2 шагах, YAML, оба шага проходят под `PYTHONIOENCODING=cp1252`,
+  без `reconfigure` — `UnicodeEncodeError`). `.exe` пересобраны, релиз `v1.0` перезалит (§31 C).
+* **Файлы:** `deployer\mcp_bridge.py`, `.github\workflows\ci.yml`, `README.md`, память
+  (`changelog.md`, `backlog.md`, `backlog_arch.md`, `project-map.md`, `project-map_arch.md`,
+  `requirements-audit.md`), `_exchange\report.md`; `OUT\*.exe` (не в git).
+
+
 ## 18.12.2026 — §30+§28: шапка/меню/подсказки/лаунчер → скриншоты, пересборка `.exe`, релиз `v1.0`
 
 * **Меню убрано (§30 A01):** левое меню `QMenuBar` «Справка» удалено; «О программе»/«Справка» —

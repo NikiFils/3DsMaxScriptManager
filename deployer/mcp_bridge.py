@@ -25,7 +25,9 @@ MCP-сервер (`python -m maxmcp`, stdio JSON-RPC) программе **не 
 * `execute_maxscript` — выполнить MAXScript и получить вывод (`execute_maxscript`);
 * `list_max_classes` — классы, которые видит Max (плагины/скрипты — `list_max_classes`);
 * `does_class_exist`, `list_scene_classes` — проверка класса и классы сцены;
-* `macros.list()` — список макросов запущенного Max (§29, B34: `list_macros`).
+* `macros.list()` — список макросов запущенного Max (§29, B34: `list_macros`);
+  §31 (B35): `output` моста режется на 32768 символах, поэтому полный список снимается
+  в файл (`openLog` + `macros.list()` → локальное чтение файла, без лимита моста).
 
 Ничего не бросается наружу без нужды: `probe()` не бросает никогда (недоступный мост —
 это `BridgeInfo(available=False)`), `call()` бросает `BridgeError`/`BridgeUnavailable`.
@@ -38,6 +40,7 @@ import re
 import socket
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # --- Параметры подключения по умолчанию (совпадают с maxmcp/config.py) --------------------
@@ -335,6 +338,33 @@ def bridge_commands(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
 MACRO_LIST_CODE = "macros.list()"
 MACRO_LIST_TIMEOUT = 25.0          # секунд: macros.list() на большой сборке Max небыстрый
 _TRUNCATED_MARKER = "truncated"
+
+# --- §31 (B35): полный список макросов — через файл, а не через `output` моста -------------
+# `execute_maxscript` обрезает вывод жёстко на 32768 символах (`mcp_system.ms`:
+# `if outText.count > 32768 do outText = (substring outText 1 32768) + "\n...(truncated)"`),
+# а `macros.list()` на большой сборке Max печатает ~300 КБ (проверено 18.12.2026, Max 2024:
+# 1946 макросов, 296 214 байт — против ~200 строк в обрезанном выводе).
+# Поэтому список снимается в файл: MAXScript `openLog <файл> mode:"w" outputOnly:true`
+# перенаправляет вывод Listener в наш файл, `macros.list()` пишет его целиком,
+# `flushLog`/`closeLog` закрывают. Файл на этой же машине (мост — localhost), поэтому Python
+# читает его напрямую, без лимита моста, и удаляет. Прежний путь (`output`) остаётся
+# запасным: файл не открылся/не прочитался — берём обрезанный вывод, как в §29.
+MACRO_DUMP_NAME = "sdm_macros_dump.txt"
+MACRO_DUMP_CODE = (
+    '( local p = (getDir #temp) + "\\\\' + MACRO_DUMP_NAME + '"\n'
+    '  local ok = false\n'
+    '  try ( deleteFile p ) catch()\n'
+    '  try ( openLog p mode:"w" outputOnly:true; ok = true ) catch ( ok = false )\n'
+    '  if ok then\n'
+    '  (\n'
+    '    try ( macros.list() ) catch()\n'
+    '    try ( flushLog() ) catch()\n'
+    '    try ( closeLog() ) catch()\n'
+    '    try ( ok = doesFileExist p ) catch ( ok = false )\n'
+    '  )\n'
+    '  if ok then p else ""\n'
+    ')'
+)
 _MACRO_LINE_RE = re.compile(
     r'^\s*(\d+)\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+"(.*?)"\s+(\d+)\s*$')
 
@@ -411,13 +441,72 @@ def parse_macros(text: Any) -> MacroList:
     return MacroList(items=tuple(items), truncated=truncated)
 
 
+def _dump_path_from_result(result: Any) -> str:
+    """Путь файла-дампа из ответа `execute_maxscript` (`resultText`/`result`); пусто — нет."""
+    if not isinstance(result, dict):
+        return ""
+    for key in ("resultText", "result"):
+        text = str(result.get(key) or "").strip()
+        if text and text.lower().endswith(".txt") and ("\\" in text or "/" in text):
+            return text
+    return ""
+
+
+def _read_dump(path_text: str) -> Optional[str]:
+    """Прочитать файл-дамп `macros.list()` (UTF-8, иначе ANSI) и удалить его. None — не вышло."""
+    path = Path(path_text)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    for encoding in ("utf-8", _ANSI):
+        try:
+            return raw.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def _list_macros_via_dump(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
+                          timeout: float = MACRO_LIST_TIMEOUT) -> Optional[MacroList]:
+    """§31 (B35): полный список макросов через файл-дамп (`openLog` + `macros.list()`).
+
+    `None` — файл не открылся/не прочитался/пуст: вызывающий возьмёт прежний путь
+    (`output` ответа, с лимитом моста). Недоступный мост — исключение, как у `execute_maxscript`.
+    """
+    result = execute_maxscript(MACRO_DUMP_CODE, read_only=True,
+                               host=host, port=port, timeout=timeout)
+    if not isinstance(result, dict) or result.get("success") is False:
+        return None
+    path_text = _dump_path_from_result(result)
+    if not path_text:
+        return None
+    text = _read_dump(path_text)
+    if not text:
+        return None
+    macros = parse_macros(text)
+    if not macros.items:
+        return None
+    return macros
+
+
 def list_macros(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
                 timeout: float = MACRO_LIST_TIMEOUT) -> MacroList:
     """Список макросов запущенного Max (`macros.list()` через `execute_maxscript`).
 
+    §31 (B35): сначала — **полный** список через файл-дамп (лимит моста 32 КБ не участвует);
+    не вышло — прежний путь по `output` ответа (список может быть обрезан, `truncated=True`).
     Ошибка MAXScript (`success=False`) → пустой `MacroList` с текстом в `error`;
     недоступный мост → `BridgeUnavailable`/`BridgeError` (как у остальных команд).
     """
+    dumped = _list_macros_via_dump(host=host, port=port, timeout=timeout)
+    if dumped is not None:
+        return dumped
     result = execute_maxscript(MACRO_LIST_CODE, read_only=True,
                                host=host, port=port, timeout=timeout)
     if isinstance(result, dict) and result.get("success") is False:
